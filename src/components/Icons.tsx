@@ -276,6 +276,23 @@ export function ForwardIcon(props: IconProps) {
   );
 }
 
+export function SpectrumIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M5 20V10M9 20V4M13 20v-8M17 20V7M21 20v-5" />
+    </Svg>
+  );
+}
+
+export function PinIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6Z" />
+      <path d="M12 14v7" />
+    </Svg>
+  );
+}
+
 export function MoreIcon(props: IconProps) {
   return (
     <Svg {...props}>

@@ -2,19 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchLyrics, type Lyrics } from "../lib/lyrics";
 import { formatTime } from "../lib/format";
 import { usePlayer } from "../store/player";
-import { useSettings } from "../store/settings";
-import { CloseIcon } from "./Icons";
+import type { Track } from "../types";
 
-export function LyricsPanel() {
-  const track = usePlayer((state) => state.current());
+/** Busca a letra da música tocando e calcula a linha atual. */
+export function useLyrics(track: Track | undefined) {
   const position = usePlayer((state) => state.position);
-  const seek = usePlayer((state) => state.seek);
-  const toggleLyrics = useSettings((state) => state.toggleLyrics);
-
   const [lyrics, setLyrics] = useState<Lyrics | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
 
   const trackId = track?.id;
   const title = track?.title;
@@ -25,12 +20,10 @@ export function LyricsPanel() {
       setLyrics(null);
       return;
     }
-
     let alive = true;
     setLoading(true);
     setError(null);
     setLyrics(null);
-
     fetchLyrics({ id: trackId, title, artist, streamUrl: "", source: "spotify" })
       .then((result) => {
         if (alive) setLyrics(result);
@@ -41,7 +34,6 @@ export function LyricsPanel() {
       .finally(() => {
         if (alive) setLoading(false);
       });
-
     return () => {
       alive = false;
     };
@@ -58,6 +50,15 @@ export function LyricsPanel() {
     return active;
   }, [lyrics, position]);
 
+  return { lyrics, loading, error, activeIndex };
+}
+
+/** Corpo da letra (carregando, erro ou as linhas sincronizadas). */
+export function LyricsBody({ track, className }: { track: Track | undefined; className?: string }) {
+  const seek = usePlayer((state) => state.seek);
+  const { lyrics, loading, error, activeIndex } = useLyrics(track);
+  const bodyRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (activeIndex < 0) return;
     const el = bodyRef.current?.querySelector<HTMLElement>(`[data-line="${activeIndex}"]`);
@@ -65,53 +66,37 @@ export function LyricsPanel() {
   }, [activeIndex]);
 
   return (
-    <aside className="panel">
-      <div className="panel-head">
-        <div>
-          <strong>Letras</strong>
-          {track && <span>{track.title}</span>}
+    <div className={className ?? "panel-body lyrics-body"} ref={bodyRef}>
+      {!track ? (
+        <div className="panel-empty">Toque uma música para ver a letra.</div>
+      ) : loading ? (
+        <div className="panel-empty">
+          <span className="spinner" />
+          Buscando letra…
         </div>
-        <button className="icon-btn" onClick={toggleLyrics} aria-label="Fechar letras">
-          <CloseIcon size={17} />
-        </button>
-      </div>
-
-      <div className="panel-body lyrics-body" ref={bodyRef}>
-        {!track ? (
-          <div className="panel-empty">Toque uma música para ver a letra.</div>
-        ) : loading ? (
-          <div className="panel-empty">
-            <span className="spinner" />
-            Buscando letra…
-          </div>
-        ) : error ? (
-          <div className="panel-empty">{error}</div>
-        ) : !lyrics ? (
-          <div className="panel-empty">Nenhuma letra encontrada no LRCLIB para esta faixa.</div>
-        ) : (
-          lyrics.lines.map((line, index) => {
-            if (line.text === "") return <div key={index} className="lyric-gap" />;
-
-            const active = index === activeIndex;
-            const past = lyrics.synced && activeIndex >= 0 && index < activeIndex;
-
-            return (
-              <button
-                key={index}
-                data-line={index}
-                className={`lyric-line ${active ? "active" : ""} ${past ? "past" : ""}`}
-                disabled={!lyrics.synced || line.time === null}
-                onClick={() => line.time !== null && seek(line.time)}
-                title={lyrics.synced && line.time !== null ? formatTime(line.time) : undefined}
-              >
-                {line.text}
-              </button>
-            );
-          })
-        )}
-      </div>
-
-      <div className="panel-foot">Letra via LRCLIB</div>
-    </aside>
+      ) : error ? (
+        <div className="panel-empty">{error}</div>
+      ) : !lyrics ? (
+        <div className="panel-empty">Nenhuma letra encontrada no LRCLIB para esta faixa.</div>
+      ) : (
+        lyrics.lines.map((line, index) => {
+          if (line.text === "") return <div key={index} className="lyric-gap" />;
+          const active = index === activeIndex;
+          const past = lyrics.synced && activeIndex >= 0 && index < activeIndex;
+          return (
+            <button
+              key={index}
+              data-line={index}
+              className={`lyric-line ${active ? "active" : ""} ${past ? "past" : ""}`}
+              disabled={!lyrics.synced || line.time === null}
+              onClick={() => line.time !== null && seek(line.time)}
+              title={lyrics.synced && line.time !== null ? formatTime(line.time) : undefined}
+            >
+              {line.text}
+            </button>
+          );
+        })
+      )}
+    </div>
   );
 }

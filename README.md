@@ -93,6 +93,7 @@ Os artefatos saem em `src-tauri/target/release/bundle/`:
 | `+` / `-` | Volume |
 | `M` | Silenciar |
 | `L` | Letras (painel lateral) |
+| `F` | Letras em tela cheia (capa grande + letra sincronizada) |
 | `Q` | Fila (painel lateral) |
 | `Esc` | Fechar painéis / tela de reprodução |
 | `?` | Abrir configurações |

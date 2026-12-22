@@ -6,18 +6,15 @@ import { usePlayer } from "../store/player";
 import { useSettings } from "../store/settings";
 import type { Track } from "../types";
 import { Cover } from "./Cover";
-import { CloseIcon } from "./Icons";
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function QueuePanel() {
-  const toggleQueue = useSettings((state) => state.toggleQueue);
+export function QueueBody({ tab }: { tab: "queue" | "recent" }) {
   const playing = usePlayer((state) => state.playing);
   const currentId = usePlayer((state) => state.current()?.id);
 
-  const [tab, setTab] = useState<"queue" | "recent">("queue");
   const recent = useSettings((state) => state.recent);
   const [current, setCurrent] = useState<Track | undefined>();
   const [next, setNext] = useState<Track[]>([]);
@@ -59,21 +56,6 @@ export function QueuePanel() {
   };
 
   return (
-    <aside className="panel">
-      <div className="panel-head">
-        <div className="panel-tabs">
-          <button className={`chip ${tab === "queue" ? "active" : ""}`} onClick={() => setTab("queue")}>
-            Fila
-          </button>
-          <button className={`chip ${tab === "recent" ? "active" : ""}`} onClick={() => setTab("recent")}>
-            Recentes
-          </button>
-        </div>
-        <button className="icon-btn" onClick={toggleQueue} aria-label="Fechar fila">
-          <CloseIcon size={17} />
-        </button>
-      </div>
-
       <div className="panel-body">
         {tab === "recent" ? (
           recent.length === 0 ? (
@@ -148,6 +130,5 @@ export function QueuePanel() {
           </>
         )}
       </div>
-    </aside>
   );
 }

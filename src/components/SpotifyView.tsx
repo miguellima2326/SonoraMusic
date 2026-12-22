@@ -20,6 +20,7 @@ import {
 import { usePlayer } from "../store/player";
 import { useSettings } from "../store/settings";
 import type { Track } from "../types";
+import { Carousel } from "./Carousel";
 import { Cover } from "./Cover";
 import { LinkIcon } from "./Icons";
 import { Empty, Loader, Section } from "./Section";
@@ -292,7 +293,7 @@ export function SpotifyView({
 
           {lists.length > 0 && (
             <Section title="Suas playlists" hint={`${lists.length} playlists`}>
-              <div className="grid">
+              <Carousel>
                 {lists.map((playlist) => (
                   <button
                     key={playlist.id}
@@ -306,13 +307,13 @@ export function SpotifyView({
                     </small>
                   </button>
                 ))}
-              </div>
+              </Carousel>
             </Section>
           )}
 
           {albums.length > 0 && (
             <Section title="Álbuns salvos" hint={`${albums.length} álbuns`}>
-              <div className="grid">
+              <Carousel>
                 {albums.map((album) => (
                   <button
                     key={album.id}
@@ -327,7 +328,7 @@ export function SpotifyView({
                     </small>
                   </button>
                 ))}
-              </div>
+              </Carousel>
             </Section>
           )}
 
