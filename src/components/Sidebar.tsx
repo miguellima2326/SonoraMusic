@@ -14,6 +14,7 @@ interface SidebarProps {
   albums: SpotifyAlbum[];
   onOpenAlbum: (album: SpotifyAlbum) => void;
   onOpenArtist: (artist: { id: string; name: string; image?: string }) => void;
+  onCreatePlaylist: (name: string) => void;
 }
 
 export function Sidebar({
@@ -26,7 +27,10 @@ export function Sidebar({
   albums,
   onOpenAlbum,
   onOpenArtist,
+  onCreatePlaylist,
 }: SidebarProps) {
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState("");
   const [tab, setTab] = useState<"playlists" | "albums" | "artists">("playlists");
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<"recent" | "name">("recent");
@@ -145,7 +149,37 @@ export function Sidebar({
                 {label}
               </button>
             ))}
+            <button
+              className="chip add"
+              onClick={() => setCreating(!creating)}
+              title="Nova playlist"
+              aria-label="Nova playlist"
+            >
+              +
+            </button>
           </div>
+          {creating && (
+            <form
+              className="lib-new"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const name = newName.trim();
+                if (!name) return;
+                onCreatePlaylist(name);
+                setNewName("");
+                setCreating(false);
+                setTab("playlists");
+              }}
+            >
+              <input
+                className="lib-search"
+                autoFocus
+                value={newName}
+                onChange={(event) => setNewName(event.target.value)}
+                placeholder="Nome da playlist"
+              />
+            </form>
+          )}
           <div className="lib-tools">
             <input
               className="lib-search"

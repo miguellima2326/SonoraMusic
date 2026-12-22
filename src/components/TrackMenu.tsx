@@ -1,7 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { copyText } from "../lib/clipboard";
-import { addToQueue } from "../lib/spotify-player";
+import {
+  addToPlaylist,
+  addToQueue,
+  createPlaylist,
+  editablePlaylists,
+  type SpotifyPlaylist,
+} from "../lib/spotify-player";
 import { useCoverViewer } from "../store/cover";
 import { usePlayer } from "../store/player";
 import type { Track } from "../types";
@@ -13,6 +19,8 @@ interface TrackMenuProps {
   onClose: () => void;
   onArtist?: (track: Track) => void;
   onAlbum?: (track: Track) => void;
+  /** Quando a lista é uma playlist editável: tira esta faixa dela. */
+  onRemove?: (track: Track) => void;
 }
 
 interface Item {
@@ -21,7 +29,10 @@ interface Item {
 }
 
 /** Menu "…" (ou botão direito) de uma música. */
-export function TrackMenu({ track, x, y, onClose, onArtist, onAlbum }: TrackMenuProps) {
+export function TrackMenu({ track, x, y, onClose, onArtist, onAlbum, onRemove }: TrackMenuProps) {
+  const [step, setStep] = useState<"main" | "playlists">("main");
+  const [lists, setLists] = useState<SpotifyPlaylist[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   const setError = usePlayer((state) => state.setError);
@@ -57,6 +68,30 @@ export function TrackMenu({ track, x, y, onClose, onArtist, onAlbum }: TrackMenu
     };
   }, [onClose]);
 
+  useEffect(() => {
+    if (step !== "playlists" || lists) return;
+    editablePlaylists()
+      .then(setLists)
+      .catch((err: unknown) => setListError(err instanceof Error ? err.message : String(err)));
+  }, [step, lists]);
+
+  const addTo = (list: SpotifyPlaylist) => {
+    onClose();
+    addToPlaylist(list.id, [track.uri!])
+      .then(() => setNotice(`Adicionada a “${list.title}”`))
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+  };
+
+  const addToNew = () => {
+    const name = window.prompt("Nome da nova playlist:", track.title)?.trim();
+    if (!name) return;
+    onClose();
+    createPlaylist(name)
+      .then((list) => addToPlaylist(list.id, [track.uri!]).then(() => list))
+      .then((list) => setNotice(`Criada “${list.title}” com a música`))
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+  };
+
   const copy = (text: string, notice: string) => {
     void copyText(text).then((ok) => {
       if (ok) setNotice(notice);
@@ -76,6 +111,12 @@ export function TrackMenu({ track, x, y, onClose, onArtist, onAlbum }: TrackMenu
           );
       },
     });
+  }
+  if (track.uri?.startsWith("spotify:track:")) {
+    items.push({ label: "Adicionar à playlist…", run: () => setStep("playlists") });
+  }
+  if (onRemove) {
+    items.push({ label: "Remover desta playlist", run: () => onRemove(track) });
   }
   if (onArtist && track.artistId) {
     items.push({ label: "Ir para o artista", run: () => onArtist(track) });
@@ -113,18 +154,48 @@ export function TrackMenu({ track, x, y, onClose, onArtist, onAlbum }: TrackMenu
           <strong>{track.title}</strong>
           <span>{track.artist}</span>
         </div>
-        {items.map((item) => (
-          <button
-            key={item.label}
-            role="menuitem"
-            onClick={() => {
-              onClose();
-              item.run();
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
+        {step === "playlists" ? (
+          <>
+            <button role="menuitem" onClick={() => setStep("main")}>
+              ← Voltar
+            </button>
+            <button role="menuitem" onClick={addToNew}>
+              + Nova playlist
+            </button>
+            <div className="track-menu-scroll">
+              {listError ? (
+                <div className="lib-empty">{listError}</div>
+              ) : !lists ? (
+                <div className="lib-empty">Carregando…</div>
+              ) : lists.length === 0 ? (
+                <div className="lib-empty">Nenhuma playlist sua encontrada.</div>
+              ) : (
+                lists.map((list) => (
+                  <button key={list.id} role="menuitem" onClick={() => addTo(list)}>
+                    {list.title}
+                  </button>
+                ))
+              )}
+            </div>
+          </>
+        ) : (
+          items.map((item) => (
+            <button
+              key={item.label}
+              role="menuitem"
+              onClick={() => {
+                if (item.label === "Adicionar à playlist…") {
+                  item.run();
+                  return;
+                }
+                onClose();
+                item.run();
+              }}
+            >
+              {item.label}
+            </button>
+          ))
+        )}
       </div>
     </div>,
     document.body,
