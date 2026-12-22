@@ -2106,3 +2106,32 @@ input[type="range"]:disabled {
 .lib .chips {
   padding: 0 6px;
 }
+
+/* marca */
+.brand-mark {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: none;
+  box-shadow: 0 8px 22px -10px var(--accent-strong);
+}
+.loader sonora-face {
+  display: block;
+  width: 72px;
+  height: 72px;
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.empty p {
+  margin: 0;
+  text-align: center;
+}
+.empty sonora-face {
+  display: block;
+  width: 96px;
+  height: 96px;
+}

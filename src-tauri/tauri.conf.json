@@ -31,12 +31,15 @@
     "active": true,
     "targets": "all",
     "category": "Music",
-    "shortDescription": "Música livre, sem anúncios",
-    "longDescription": "Ouça Audius, Internet Archive e rádios do mundo inteiro. Sem login, sem anúncios, sem baixar nada.",
+    "shortDescription": "Seu Spotify, do seu jeito",
+    "longDescription": "Player de música para desktop que usa o seu Spotify Premium: busca, biblioteca, letras, fila, espectro e controle pelo teclado e pela bandeja.",
     "icon": [
       "icons/32x32.png",
+      "icons/64x64.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
       "icons/icon.ico"
     ]
   }

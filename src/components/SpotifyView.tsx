@@ -22,7 +22,7 @@ import { useSettings } from "../store/settings";
 import type { Track } from "../types";
 import { Cover } from "./Cover";
 import { LinkIcon } from "./Icons";
-import { Loader, Section } from "./Section";
+import { Empty, Loader, Section } from "./Section";
 import { TrackList } from "./TrackList";
 
 interface SpotifyViewProps {
@@ -330,7 +330,7 @@ export function SpotifyView({
           )}
 
           {liked.length === 0 && lists.length === 0 && albums.length === 0 && !error && (
-            <div className="empty">Sua biblioteca do Spotify está vazia.</div>
+            <Empty>Sua biblioteca do Spotify está vazia.</Empty>
           )}
         </>
       )}
