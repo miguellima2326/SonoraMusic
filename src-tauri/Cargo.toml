@@ -12,14 +12,18 @@ tauri-build = { version = "2", features = [] }
 vergen = { version = "=9.0.6", default-features = false }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
 open = "5"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "gzip"] }
+serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["sync"] }
 
 # Player embutido (librespot): no Linux usa PulseAudio (funciona no PipeWire);
 # no Windows/macOS usa o backend rodio/cpal.
 [target.'cfg(target_os = "linux")'.dependencies]
 librespot = { version = "0.8", default-features = false, features = ["rustls-tls-native-roots", "pulseaudio-backend"] }
+souvlaki = "0.8"
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 librespot = { version = "0.8", default-features = false, features = ["rustls-tls-native-roots", "rodio-backend"] }
