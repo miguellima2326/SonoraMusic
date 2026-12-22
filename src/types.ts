@@ -15,6 +15,7 @@ export interface Track {
   permalink?: string;
   /** ID do artista principal / álbum no Spotify (para abrir páginas). */
   artistId?: string;
+  artistName?: string;
   albumId?: string;
 }
 

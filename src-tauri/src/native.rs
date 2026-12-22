@@ -6,7 +6,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use librespot::connect::{ConnectConfig, Spirc};
+use librespot::connect::{ConnectConfig, LoadRequest, LoadRequestOptions, PlayingTrack, Spirc};
 use librespot::core::{
     authentication::Credentials,
     config::{DeviceType, SessionConfig},
@@ -138,4 +138,38 @@ pub async fn stop_native_player(state: State<'_, NativeState>) -> Result<(), Str
     let _guard = state.lifecycle.lock().await;
     state.stop_locked();
     Ok(())
+}
+
+/// Manda o player interno tocar a lista direto (como o Spotifast), sem passar
+/// pela Web API: um dispositivo recém-registrado no Connect recusa comandos dela
+/// ("Restriction violated") até ser ativado.
+#[tauri::command]
+pub fn native_play(
+    state: State<'_, NativeState>,
+    uris: Vec<String>,
+    index: u32,
+) -> Result<(), String> {
+    if uris.is_empty() {
+        return Err("Nada para tocar.".to_string());
+    }
+    let guard = state
+        .current
+        .lock()
+        .map_err(|_| "Estado do player interno indisponível.".to_string())?;
+    let (_, spirc) = guard
+        .as_ref()
+        .ok_or_else(|| "O player interno não está ligado.".to_string())?;
+
+    spirc
+        .activate()
+        .map_err(|e| format!("Não consegui ativar o player interno: {e}"))?;
+    let options = LoadRequestOptions {
+        start_playing: true,
+        seek_to: 0,
+        context_options: None,
+        playing_track: Some(PlayingTrack::Index(index)),
+    };
+    spirc
+        .load(LoadRequest::from_tracks(uris, options))
+        .map_err(|e| format!("O player interno não conseguiu tocar: {e}"))
 }

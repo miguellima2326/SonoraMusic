@@ -9,6 +9,7 @@ const SCOPES = [
   "user-read-currently-playing",
   "user-read-private",
   "user-library-read",
+  "user-library-modify",
   "playlist-read-private",
   "user-top-read",
 ].join(" ");
@@ -279,15 +280,16 @@ export async function getAccessToken(): Promise<string> {
 
 export async function spotifyFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = await getAccessToken();
-  return fetch(`https://api.spotify.com/v1${path}`, {
-    ...init,
-    headers: {
-      Accept: "application/json",
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
-      ...(init.headers ?? {}),
-      Authorization: `Bearer ${token}`,
-    },
+  // Passa pelo Rust: o fetch do WebKitGTK cortava respostas grandes em 64 KB.
+  const res = await invoke<{ status: number; body: string }>("spotify_api", {
+    method: init.method ?? "GET",
+    path,
+    token,
+    body: typeof init.body === "string" ? init.body : null,
   });
+  // 204 e 205 não aceitam corpo no construtor de Response.
+  const empty = res.status === 204 || res.status === 205;
+  return new Response(empty ? null : res.body, { status: res.status });
 }
 
 export async function spotifyError(res: Response): Promise<string> {
@@ -313,9 +315,25 @@ export async function spotifyError(res: Response): Promise<string> {
   }
 }
 
-export async function spotifyJson<T>(path: string, init: RequestInit = {}): Promise<T | null> {
+export async function spotifyJson<T>(
+  path: string,
+  init: RequestInit = {},
+  retries = 2,
+): Promise<T | null> {
   const res = await spotifyFetch(path, init);
   if (res.status === 204) return null;
   if (!res.ok) throw new Error(await spotifyError(res));
-  return (await res.json()) as T;
+  const text = await res.text();
+  if (!text.trim()) return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch (err) {
+    // Resposta cortada ou corrompida: uma leitura (GET) pode ser repetida.
+    if (retries > 0 && !init.method) return spotifyJson<T>(path, init, retries - 1);
+    // O erro cru do WebKit ("The string did not match...") não diz nada.
+    throw new Error(
+      `Resposta ilegível do Spotify (HTTP ${res.status} em ${path.split("?")[0]}): ${text.length} caracteres, ` +
+        `${err instanceof Error ? err.message : String(err)}. Final: ${text.slice(-120)}`,
+    );
+  }
 }
