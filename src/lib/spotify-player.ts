@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useSettings } from "../store/settings";
 import type { Track } from "../types";
 import { spotifyError, spotifyFetch, spotifyJson } from "./spotify-auth";
@@ -109,6 +110,7 @@ function toTrack(track: ApiTrack, artworkOverride?: string): Track {
     uri: track.uri,
     permalink: track.external_urls?.spotify,
     artistId: track.artists?.[0]?.id,
+    artistName: track.artists?.[0]?.name,
     albumId: track.album?.id,
   };
 }
@@ -172,10 +174,25 @@ export async function searchAll(query: string): Promise<SearchAllResult> {
     `/search?q=${encodeURIComponent(query)}&type=track,album,playlist,artist&limit=${CATALOG_LIMIT}`,
   );
 
+  // Mais duas páginas de músicas (como o Spotifast, via offset): a faixa
+  // procurada nem sempre está entre as 10 primeiras. Falha aqui não derruba a busca.
+  const extra = await Promise.allSettled(
+    [1, 2].map((page) =>
+      spotifyJson<{ tracks?: { items?: (ApiTrack | null)[] } }>(
+        `/search?q=${encodeURIComponent(query)}&type=track&limit=${CATALOG_LIMIT}&offset=${page * CATALOG_LIMIT}`,
+      ),
+    ),
+  );
+  const trackItems = [
+    ...(json?.tracks?.items ?? []),
+    ...extra.flatMap((page) =>
+      page.status === "fulfilled" ? (page.value?.tracks?.items ?? []) : [],
+    ),
+  ].filter((item): item is ApiTrack => Boolean(item));
+  const unique = [...new Map(trackItems.map((item) => [item.id, item])).values()];
+
   return {
-    tracks: (json?.tracks?.items ?? [])
-      .filter((item): item is ApiTrack => Boolean(item))
-      .map((item) => toTrack(item)),
+    tracks: unique.map((item) => toTrack(item)),
     albums: (json?.albums?.items ?? [])
       .filter((item): item is ApiAlbum => Boolean(item))
       .map(toAlbum),
@@ -296,21 +313,59 @@ function playlistEntryTrack(entry: ApiPlaylistEntry | null): ApiTrack | null {
 }
 
 export async function playlistTracks(id: string): Promise<Track[]> {
-  // O endpoint /tracks foi substituído por /items (o antigo retorna 403).
-  let json: { items?: (ApiPlaylistEntry | null)[] } | null;
-  try {
-    json = await spotifyJson<{ items?: (ApiPlaylistEntry | null)[] }>(
-      `/playlists/${encodeURIComponent(id)}/items?limit=100`,
-    );
-  } catch {
-    json = await spotifyJson<{ items?: (ApiPlaylistEntry | null)[] }>(
-      `/playlists/${encodeURIComponent(id)}/tracks?limit=100`,
-    );
+  // Só /items: o antigo /tracks responde 403 e escondia o erro verdadeiro.
+  // A página vai até 50 itens; o resto vem por offset (teto de 500 faixas).
+  const entries: (ApiPlaylistEntry | null)[] = [];
+  for (let offset = 0; offset < 500; offset += 50) {
+    let json: { items?: (ApiPlaylistEntry | null)[]; next?: string | null } | null;
+    try {
+      json = await spotifyJson(
+        `/playlists/${encodeURIComponent(id)}/items?limit=50&offset=${offset}`,
+      );
+    } catch (err) {
+      if (err instanceof Error && err.message === "Forbidden") {
+        throw new Error(
+          "O Spotify só deixa o app listar playlists que você criou ou em que colabora.",
+        );
+      }
+      throw err;
+    }
+    entries.push(...(json?.items ?? []));
+    if (!json?.next) break;
   }
-  return (json?.items ?? [])
+  return entries
     .map(playlistEntryTrack)
     .filter((track): track is ApiTrack => Boolean(track))
     .map((track) => toTrack(track));
+}
+
+/* ---------- curtidas ---------- */
+
+export async function setLiked(uri: string, liked: boolean): Promise<void> {
+  const res = await spotifyFetch(`/me/library?uris=${encodeURIComponent(uri)}`, {
+    method: liked ? "PUT" : "DELETE",
+  });
+  if (res.status === 403) {
+    throw new Error(
+      "Para curtir na sua conta, desconecte e conecte o Spotify de novo (permissão nova).",
+    );
+  }
+  if (!res.ok) throw new Error(await spotifyError(res));
+}
+
+/** Diz quais dessas faixas estão nas curtidas (no máximo 40 por chamada). */
+export async function likedState(uris: string[]): Promise<Record<string, boolean>> {
+  const out: Record<string, boolean> = {};
+  for (let start = 0; start < uris.length; start += 40) {
+    const chunk = uris.slice(start, start + 40);
+    const json = await spotifyJson<boolean[]>(
+      `/me/library/contains?uris=${encodeURIComponent(chunk.join(","))}`,
+    );
+    chunk.forEach((uri, index) => {
+      out[uri] = Boolean(json?.[index]);
+    });
+  }
+  return out;
 }
 
 /* ---------- fila ---------- */
@@ -376,17 +431,47 @@ export async function transferPlayback(deviceId: string): Promise<void> {
   if (!res.ok && res.status !== 204) throw new Error(await spotifyError(res));
 }
 
-export async function playUris(uris: string[], index: number): Promise<void> {
+const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+export async function playUris(allUris: string[], allIndex: number): Promise<void> {
+  // Arquivos locais e episódios não tocam por URI de faixa: o Spotify recusa a lista toda.
+  const uris = allUris.filter((uri) => uri.startsWith("spotify:track:"));
   if (uris.length === 0) return;
+  const wanted = allUris[Math.min(allIndex, allUris.length - 1)];
+  const index = Math.max(0, uris.indexOf(wanted));
 
   const device = await pickDevice();
-  const res = await spotifyFetch(`/me/player/play?device_id=${encodeURIComponent(device.id)}`, {
-    method: "PUT",
-    body: JSON.stringify({
-      uris,
-      offset: { position: Math.min(index, uris.length - 1) },
-    }),
-  });
+
+  // Player interno: comando direto, sem a Web API (ver native_play em native.rs).
+  if (device.name.startsWith("Sonora")) {
+    try {
+      await invoke("native_play", { uris, index });
+      return;
+    } catch {
+      /* player interno desligado: tenta pela Web API, como nos outros dispositivos */
+    }
+  }
+
+  const play = () =>
+    spotifyFetch(`/me/player/play?device_id=${encodeURIComponent(device.id)}`, {
+      method: "PUT",
+      body: JSON.stringify({ uris, offset: { position: index } }),
+    });
+
+  // Um dispositivo que acabou de aparecer no Connect (como o "Sonora") só aceita
+  // comandos depois de receber a reprodução; sem isso o Spotify responde
+  // "Player command failed: Restriction violated".
+  if (!device.is_active) {
+    await transferPlayback(device.id).catch(() => undefined);
+    await sleep(700);
+  }
+
+  let res = await play();
+  if (res.status === 403 || res.status === 404) {
+    await transferPlayback(device.id).catch(() => undefined);
+    await sleep(1200);
+    res = await play();
+  }
 
   if (!res.ok) throw new Error(await spotifyError(res));
 }

@@ -74,6 +74,10 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
   const accent = useSettings((state) => state.accent);
   const accentFromArt = useSettings((state) => state.accentFromArt);
   const compactRows = useSettings((state) => state.compactRows);
+  const spectrumBar = useSettings((state) => state.spectrumBar);
+  const setSpectrumBar = useSettings((state) => state.setSpectrumBar);
+  const closeToTray = useSettings((state) => state.closeToTray);
+  const setCloseToTray = useSettings((state) => state.setCloseToTray);
   const preferredDeviceId = useSettings((state) => state.preferredDeviceId);
   const nativePlayback = useSettings((state) => state.nativePlayback);
   const sleepTimerEndsAt = useSettings((state) => state.sleepTimerEndsAt);
@@ -248,6 +252,13 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
         />
 
         <Toggle
+          checked={spectrumBar}
+          onChange={setSpectrumBar}
+          label="Espectro na barra do player"
+          hint="Barras animadas pelo som que está tocando, atrás dos controles"
+        />
+
+        <Toggle
           checked={compactRows}
           onChange={setCompactRows}
           label="Listas compactas"
@@ -257,6 +268,13 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
 
       <section className="set-section">
         <h3>Reprodução</h3>
+
+        <Toggle
+          checked={closeToTray}
+          onChange={setCloseToTray}
+          label="Continuar na bandeja ao fechar"
+          hint="Fechar a janela mantém a música; para sair, use o ícone na bandeja"
+        />
 
         <div className="set-row">
           <div>

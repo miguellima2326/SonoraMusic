@@ -1,8 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { copyText } from "../lib/clipboard";
 import { formatTime } from "../lib/format";
 import { addToQueue } from "../lib/spotify-player";
-import { usePlayer } from "../store/player";
+import { isLiked, usePlayer } from "../store/player";
 import { useSettings } from "../store/settings";
 import type { Track } from "../types";
 import { Cover } from "./Cover";
@@ -20,12 +20,16 @@ interface TrackListProps {
   onPlay: (tracks: Track[], index: number) => void;
   /** Contagem local de reproduções por id de faixa (opcional). */
   playCounts?: Record<string, number>;
+  onArtist?: (track: Track) => void;
 }
 
-export function TrackList({ tracks, onPlay, playCounts }: TrackListProps) {
+export function TrackList({ tracks, onPlay, playCounts, onArtist }: TrackListProps) {
   const currentId = usePlayer((state) => state.current()?.id);
   const playing = usePlayer((state) => state.playing);
   const favorites = usePlayer((state) => state.favorites);
+  const liked = usePlayer((state) => state.liked);
+  const loadLiked = usePlayer((state) => state.loadLiked);
+  useEffect(() => loadLiked(tracks), [tracks, loadLiked]);
   const toggleFavorite = usePlayer((state) => state.toggleFavorite);
   const setError = usePlayer((state) => state.setError);
   const setNotice = usePlayer((state) => state.setNotice);
@@ -59,7 +63,7 @@ export function TrackList({ tracks, onPlay, playCounts }: TrackListProps) {
     <div className={`rows ${compact ? "compact" : ""}`}>
       {tracks.map((track, index) => {
         const isCurrent = track.id === currentId;
-        const isFavorite = favorites.some((item) => item.id === track.id);
+        const isFavorite = isLiked({ favorites, liked }, track);
         const live = track.duration === undefined;
 
         return (
@@ -84,7 +88,22 @@ export function TrackList({ tracks, onPlay, playCounts }: TrackListProps) {
 
             <div className="meta">
               <strong>{track.title}</strong>
-              <span>{track.artist}</span>
+              <span>
+                {onArtist && track.artistId ? (
+                  <button
+                    className="artist-link"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onArtist(track);
+                    }}
+                    title="Ver artista"
+                  >
+                    {track.artist}
+                  </button>
+                ) : (
+                  track.artist
+                )}
+              </span>
             </div>
 
             {playCounts && playCounts[track.id] ? (

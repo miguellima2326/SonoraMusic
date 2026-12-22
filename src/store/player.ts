@@ -61,6 +61,8 @@ interface PlayerState {
   duration: number;
   buffering: boolean;
   favorites: Track[];
+  /** O que o Spotify diz estar curtido, por URI. */
+  liked: Record<string, boolean>;
   error: string | null;
   notice: string | null;
 
@@ -81,13 +83,15 @@ interface PlayerState {
   setError(error: string | null): void;
   setNotice(notice: string | null): void;
   toggleFavorite(track: Track): void;
-  isFavorite(id: string): boolean;
+  loadLiked(tracks: Track[]): void;
   clearFavorites(): void;
 }
 
 /* ---------- sincronização com o Spotify Connect ---------- */
 
 let spotifyPoll: number | null = null;
+// URIs já perguntadas ao Spotify (evita repetir a chamada a cada render).
+const likedAsked = new Set<string>();
 let lastRecordedUri: string | null = null;
 
 function recordRecent(track: Track | undefined) {
@@ -166,6 +170,15 @@ function syncSoon() {
   window.setTimeout(() => void syncSpotify(), 450);
 }
 
+/** Coração aceso: o Spotify manda; sem resposta dele, vale a lista local. */
+export function isLiked(
+  state: Pick<PlayerState, "favorites" | "liked">,
+  track: Track,
+): boolean {
+  const remote = track.uri ? state.liked[track.uri] : undefined;
+  return remote ?? state.favorites.some((item) => item.id === track.id);
+}
+
 export const usePlayer = create<PlayerState>((set, get) => ({
   queue: [],
   index: -1,
@@ -178,6 +191,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   duration: 0,
   buffering: false,
   favorites: loadFavorites(),
+  liked: {},
   error: null,
   notice: null,
 
@@ -450,16 +464,39 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   },
 
   toggleFavorite(track) {
-    const exists = get().favorites.some((item) => item.id === track.id);
-    const favorites = exists
-      ? get().favorites.filter((item) => item.id !== track.id)
-      : [track, ...get().favorites];
-    saveFavorites(favorites);
-    set({ favorites });
+    const liked = !isLiked(get(), track);
+
+    const apply = (value: boolean) => {
+      const others = get().favorites.filter((item) => item.id !== track.id);
+      const favorites = value ? [track, ...others] : others;
+      saveFavorites(favorites);
+      set({ favorites });
+      if (track.uri) set({ liked: { ...get().liked, [track.uri]: value } });
+    };
+
+    apply(liked);
+
+    if (isSpotify(track) && track.uri) {
+      // Se o Spotify recusar, a favorita local fica e o erro aparece na tela.
+      void spotifyPlayer.setLiked(track.uri, liked).catch((error: unknown) => {
+        set({ error: messageOf(error) });
+      });
+    }
   },
 
-  isFavorite(id) {
-    return get().favorites.some((item) => item.id === id);
+  loadLiked(tracks) {
+    const known = get().liked;
+    const uris = tracks
+      .filter((track) => isSpotify(track))
+      .map((track) => track.uri)
+      .filter((uri): uri is string => Boolean(uri) && !(uri! in known) && !likedAsked.has(uri!));
+    if (uris.length === 0) return;
+
+    for (const uri of uris) likedAsked.add(uri);
+    void spotifyPlayer
+      .likedState(uris)
+      .then((result) => set({ liked: { ...get().liked, ...result } }))
+      .catch(() => undefined);
   },
 
   clearFavorites() {

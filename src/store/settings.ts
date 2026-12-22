@@ -28,6 +28,8 @@ interface PersistedSettings {
   accent: string;
   accentFromArt: boolean;
   compactRows: boolean;
+  closeToTray: boolean;
+  spectrumBar: boolean;
   preferredDeviceId: string | null;
   nativePlayback: boolean;
   topRange: TopRange;
@@ -43,6 +45,8 @@ const DEFAULTS: PersistedSettings = {
   accent: "#8b5cf6",
   accentFromArt: false,
   compactRows: false,
+  closeToTray: true,
+  spectrumBar: true,
   preferredDeviceId: null,
   nativePlayback: false,
   topRange: "short_term",
@@ -66,6 +70,8 @@ function load(): PersistedSettings {
       accent: typeof parsed.accent === "string" ? parsed.accent : DEFAULTS.accent,
       accentFromArt: Boolean(parsed.accentFromArt),
       compactRows: Boolean(parsed.compactRows),
+      closeToTray: parsed.closeToTray !== false,
+      spectrumBar: parsed.spectrumBar !== false,
       preferredDeviceId:
         typeof parsed.preferredDeviceId === "string" ? parsed.preferredDeviceId : null,
       nativePlayback: Boolean(parsed.nativePlayback),
@@ -95,6 +101,8 @@ function persist(state: PersistedSettings) {
       accent: state.accent,
       accentFromArt: state.accentFromArt,
       compactRows: state.compactRows,
+      closeToTray: state.closeToTray,
+      spectrumBar: state.spectrumBar,
       preferredDeviceId: state.preferredDeviceId,
       nativePlayback: state.nativePlayback,
       topRange: state.topRange,
@@ -117,6 +125,8 @@ interface SettingsState extends PersistedSettings {
   setTheme(theme: ThemeMode): void;
   setAccent(accent: string): void;
   setAccentFromArt(value: boolean): void;
+  setSpectrumBar(value: boolean): void;
+  setCloseToTray(value: boolean): void;
   setCompactRows(value: boolean): void;
   setPreferredDevice(id: string | null): void;
   setNativePlayback(value: boolean): void;
@@ -157,6 +167,14 @@ export const useSettings = create<SettingsState>((set, get) => {
 
     setAccentFromArt(value) {
       update({ accentFromArt: value });
+    },
+
+    setSpectrumBar(spectrumBar) {
+      update({ spectrumBar });
+    },
+
+    setCloseToTray(closeToTray) {
+      update({ closeToTray });
     },
 
     setCompactRows(value) {

@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
+mod api;
+mod desktop;
 mod native;
 
 fn url_decode(input: &str) -> String {
@@ -322,8 +324,10 @@ fn spawn_capture() -> Result<(Child, ChildStdout), String> {
         (
             "pw-cat",
             vec![
+                // Sem isso o pw-cat grava a entrada padrão (microfone), não o que toca.
                 "-r",
-                "--target=@DEFAULT_MONITOR@",
+                "-P",
+                "stream.capture.sink=true",
                 "--format=s16",
                 "--rate=44100",
                 "--channels=1",
@@ -403,6 +407,16 @@ fn main() {
     }
 
     let app = tauri::Builder::default()
+        // Precisa ser o primeiro plugin: abrir de novo só traz a janela escondida.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            desktop::show_window(app)
+        }))
+        .manage(desktop::DesktopState::default())
+        .setup(|app| {
+            desktop::setup(app.handle());
+            Ok(())
+        })
+        .on_window_event(desktop::on_window_event)
         .manage(SpectrumState {
             child: Mutex::new(None),
         })
@@ -413,7 +427,11 @@ fn main() {
             start_spectrum,
             stop_spectrum,
             native::start_native_player,
-            native::stop_native_player
+            native::stop_native_player,
+            native::native_play,
+            desktop::set_close_to_tray,
+            desktop::media_update,
+            api::spotify_api
         ])
         .build(tauri::generate_context!())
         .expect("erro ao iniciar o Sonora");
