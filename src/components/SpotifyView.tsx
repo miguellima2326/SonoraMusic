@@ -13,6 +13,8 @@ import {
   likedTracks,
   playlists,
   savedAlbums,
+  savedShows,
+  type SpotifyShow,
   type SpotifyAlbum,
   type SpotifyDevice,
   type SpotifyPlaylist,
@@ -30,6 +32,7 @@ interface SpotifyViewProps {
   onPlay: (tracks: Track[], index: number) => void;
   onOpenPlaylist: (playlist: SpotifyPlaylist) => void;
   onOpenAlbum: (album: SpotifyAlbum) => void;
+  onOpenShow: (show: SpotifyShow) => void;
   onOpenLink: (text: string) => void;
   onArtist: (track: Track) => void;
   onAlbum: (track: Track) => void;
@@ -44,6 +47,7 @@ export function SpotifyView({
   onPlay,
   onOpenPlaylist,
   onOpenAlbum,
+  onOpenShow,
   onOpenLink,
   onArtist,
   onAlbum,
@@ -65,6 +69,7 @@ export function SpotifyView({
   const [liked, setLiked] = useState<Track[]>([]);
   const [lists, setLists] = useState<SpotifyPlaylist[]>([]);
   const [albums, setAlbums] = useState<SpotifyAlbum[]>([]);
+  const [shows, setShows] = useState<SpotifyShow[]>([]);
   const [devices, setDevices] = useState<SpotifyDevice[]>([]);
   const [nativeBusy, setNativeBusy] = useState(false);
 
@@ -72,17 +77,19 @@ export function SpotifyView({
     setLoading(true);
     setError(null);
 
-    const [likedResult, listsResult, albumsResult, devicesResult] = await Promise.allSettled([
+    const [likedResult, listsResult, albumsResult, devicesResult, showsResult] = await Promise.allSettled([
       likedTracks(50),
       playlists(),
       savedAlbums(30),
       getDevices(),
+      savedShows(),
     ]);
 
     if (likedResult.status === "fulfilled") setLiked(likedResult.value);
     if (listsResult.status === "fulfilled") setLists(listsResult.value);
     if (albumsResult.status === "fulfilled") setAlbums(albumsResult.value);
     if (devicesResult.status === "fulfilled") setDevices(devicesResult.value);
+    if (showsResult.status === "fulfilled") setShows(showsResult.value);
 
     const firstFailure = [likedResult, listsResult, albumsResult, devicesResult].find(
       (result): result is PromiseRejectedResult => result.status === "rejected",
@@ -305,6 +312,20 @@ export function SpotifyView({
                     <small>
                       {playlist.owner} · {playlist.count} faixas
                     </small>
+                  </button>
+                ))}
+              </Carousel>
+            </Section>
+          )}
+
+          {shows.length > 0 && (
+            <Section title="Podcasts" hint={`${shows.length} programas`}>
+              <Carousel>
+                {shows.map((show) => (
+                  <button key={show.id} className="card" onClick={() => onOpenShow(show)}>
+                    <Cover src={show.artwork} alt={show.title} iconSize={26} />
+                    <strong>{show.title}</strong>
+                    <small>{show.publisher}</small>
                   </button>
                 ))}
               </Carousel>

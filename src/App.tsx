@@ -37,6 +37,10 @@ import {
   playlistTracks,
   playlists as fetchPlaylists,
   savedAlbums,
+  setLiked,
+  likedState,
+  showEpisodes,
+  type SpotifyShow,
   searchAll,
   topTracks,
   type SearchAllResult,
@@ -58,9 +62,9 @@ export type ViewKind =
   | "spotify"
   | "settings";
 
-const EMPTY_RESULTS: SearchAllResult = { tracks: [], albums: [], playlists: [], artists: [] };
+const EMPTY_RESULTS: SearchAllResult = { tracks: [], albums: [], playlists: [], artists: [], shows: [], episodes: [] };
 
-type SearchFilter = "all" | "tracks" | "albums" | "artists" | "playlists";
+type SearchFilter = "all" | "tracks" | "albums" | "artists" | "playlists" | "podcasts";
 
 const SEARCH_FILTERS: { value: SearchFilter; label: string }[] = [
   { value: "all", label: "Tudo" },
@@ -68,6 +72,7 @@ const SEARCH_FILTERS: { value: SearchFilter; label: string }[] = [
   { value: "albums", label: "Álbuns" },
   { value: "artists", label: "Artistas" },
   { value: "playlists", label: "Playlists" },
+  { value: "podcasts", label: "Podcasts" },
 ];
 
 const TOP_RANGES: { value: TopRange; label: string }[] = [
@@ -84,7 +89,7 @@ function messageOf(error: unknown): string {
 
 interface AlbumViewState {
   data: Album;
-  kind: "album" | "playlist";
+  kind: "album" | "playlist" | "show";
   tracks: Track[];
   loading: boolean;
 }
@@ -124,6 +129,7 @@ export default function App() {
     term: "",
     failure: null,
   });
+  const [showSaved, setShowSaved] = useState(false);
   const [searchFilter, setSearchFilter] = useState<SearchFilter>("all");
   const [top, setTop] = useState<Track[]>([]);
   const [topLoading, setTopLoading] = useState(true);
@@ -597,6 +603,41 @@ export default function App() {
     }
   }, []);
 
+  const openShow = useCallback(async (item: SpotifyShow) => {
+    visit(`show:${item.id}`, () => void openShow(item));
+    const data: Album = {
+      id: item.id,
+      title: item.title,
+      artist: item.publisher,
+      artwork: item.artwork,
+    };
+    setView("album");
+    setError(null);
+    setAlbum({ data, kind: "show", tracks: [], loading: true });
+    try {
+      const tracks = await showEpisodes(item.id);
+      setAlbum({ data, kind: "show", tracks, loading: false });
+    } catch (err: unknown) {
+      setAlbum({ data, kind: "show", tracks: [], loading: false });
+      setError(messageOf(err));
+    }
+    void likedState([`spotify:show:${item.id}`])
+      .then((state) => setShowSaved(Boolean(state[`spotify:show:${item.id}`])))
+      .catch(() => setShowSaved(false));
+  }, []);
+
+  const toggleShowSaved = async (id: string) => {
+    const next = !showSaved;
+    setShowSaved(next);
+    try {
+      await setLiked(`spotify:show:${id}`, next);
+      bumpSpotify();
+    } catch (err: unknown) {
+      setShowSaved(!next);
+      setError(messageOf(err));
+    }
+  };
+
   const openAlbum = useCallback(async (item: SpotifyAlbum) => {
     visit(`album:${item.id}`, () => void openAlbum(item));
     const data: Album = {
@@ -793,6 +834,7 @@ export default function App() {
           onArtist={openTrackArtist} onAlbum={openTrackAlbum}
           onPlay={play}
           onOpenPlaylist={openSpotifyPlaylist}
+          onOpenShow={(item) => void openShow(item)}
           onOpenAlbum={(item) => void openAlbum(item)}
           onOpenLink={(text) => void openLink(text)}
           onConnectionChange={bumpSpotify}
@@ -899,7 +941,9 @@ export default function App() {
       results.tracks.length === 0 &&
       results.albums.length === 0 &&
       results.playlists.length === 0 &&
-      results.artists.length === 0
+      results.artists.length === 0 &&
+      results.shows.length === 0 &&
+      results.episodes.length === 0
     ) {
       body = <Empty>Nada encontrado para “{term}”.</Empty>;
     } else {
@@ -965,6 +1009,27 @@ export default function App() {
             </Section>
           )}
 
+          {(searchFilter === "all" || searchFilter === "podcasts") && results.shows.length > 0 && (
+            <Section title="Podcasts" hint={`${results.shows.length} no Spotify`}>
+              <div className="grid">
+                {results.shows.map((item) => (
+                  <button key={item.id} className="card" onClick={() => void openShow(item)}>
+                    <Cover src={item.artwork} alt={item.title} iconSize={26} />
+                    <strong>{item.title}</strong>
+                    <small>{item.publisher}</small>
+                  </button>
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {(searchFilter === "all" || searchFilter === "podcasts") &&
+            results.episodes.length > 0 && (
+              <Section title="Episódios" hint={`${results.episodes.length} no Spotify`}>
+                <TrackList tracks={results.episodes} onPlay={play} />
+              </Section>
+            )}
+
           {(searchFilter === "all" || searchFilter === "playlists") &&
             results.playlists.length > 0 && (
             <Section title="Playlists" hint={`${results.playlists.length} no Spotify`}>
@@ -1002,6 +1067,7 @@ export default function App() {
         onPlay={play}
         onOpenPlaylist={openSpotifyPlaylist}
         onOpenAlbum={(item) => void openAlbum(item)}
+        onOpenShow={(item) => void openShow(item)}
         onOpenLink={(text) => void openLink(text)}
         onConnectionChange={bumpSpotify}
       />
@@ -1014,11 +1080,13 @@ export default function App() {
         <div className="album-head">
           <Cover src={album.data.artwork} alt={album.data.title} iconSize={44} zoom />
           <div>
-            <span className="pill">Spotify · {album.kind === "album" ? "Álbum" : "Playlist"}</span>
+            <span className="pill">Spotify · {album.kind === "album" ? "Álbum" : album.kind === "show" ? "Podcast" : "Playlist"}</span>
             <h2>{album.data.title}</h2>
             <p>
               {album.data.artist}
-              {album.tracks.length > 0 ? ` · ${album.tracks.length} faixas` : ""}
+              {album.tracks.length > 0
+                ? ` · ${album.tracks.length} ${album.kind === "show" ? "episódios" : "faixas"}`
+                : ""}
             </p>
             <div className="head-actions">
               <button
@@ -1026,7 +1094,7 @@ export default function App() {
                 disabled={album.tracks.length === 0}
                 onClick={() => album.tracks.length > 0 && play(album.tracks, 0)}
               >
-                <PlayIcon size={17} /> Tocar {album.kind === "album" ? "álbum" : "playlist"}
+                <PlayIcon size={17} /> Tocar {album.kind === "album" ? "álbum" : album.kind === "show" ? "mais recente" : "playlist"}
               </button>
               <button
                 className="ghost"
@@ -1035,6 +1103,11 @@ export default function App() {
               >
                 <ShuffleIcon size={16} /> Aleatório
               </button>
+              {album.kind === "show" && (
+                <button className="ghost" onClick={() => void toggleShowSaved(album.data.id)}>
+                  {showSaved ? "Seguindo" : "Seguir"}
+                </button>
+              )}
               {album.kind === "playlist" && (
                 <button className="ghost" disabled={album.loading} onClick={() => void refreshPlaylist()}>
                   {album.loading ? "Atualizando…" : "Atualizar"}
@@ -1045,7 +1118,15 @@ export default function App() {
         </div>
 
         {album.loading ? (
-          <Loader label={album.kind === "album" ? "Abrindo álbum…" : "Abrindo playlist…"} />
+          <Loader
+            label={
+              album.kind === "album"
+                ? "Abrindo álbum…"
+                : album.kind === "show"
+                  ? "Abrindo podcast…"
+                  : "Abrindo playlist…"
+            }
+          />
         ) : (
           <TrackList tracks={album.tracks} onPlay={play} onArtist={openTrackArtist} onAlbum={openTrackAlbum} />
         )}

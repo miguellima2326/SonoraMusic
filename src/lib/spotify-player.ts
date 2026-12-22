@@ -9,7 +9,11 @@ interface ApiTrack {
   name: string;
   type?: string;
   duration_ms: number;
-  artists: { id?: string; name: string }[];
+  artists?: { id?: string; name: string }[];
+  /** Episódios de podcast trazem imagens e o programa em vez de álbum/artistas. */
+  images?: { url: string }[];
+  show?: { id?: string; name?: string; publisher?: string; images?: { url: string }[] };
+  release_date?: string;
   album?: { id?: string; name?: string; release_date?: string; images?: { url: string }[] };
   external_urls?: { spotify?: string };
 }
@@ -96,14 +100,49 @@ export interface SearchAllResult {
   albums: SpotifyAlbum[];
   playlists: SpotifyPlaylist[];
   artists: SpotifyArtist[];
+  shows: SpotifyShow[];
+  episodes: Track[];
+}
+
+export interface SpotifyShow {
+  id: string;
+  title: string;
+  publisher: string;
+  artwork?: string;
+  description?: string;
+  total?: number;
+}
+
+interface ApiShow {
+  id: string;
+  name: string;
+  publisher?: string;
+  description?: string;
+  images?: { url: string }[];
+  total_episodes?: number;
+}
+
+function toShow(show: ApiShow): SpotifyShow {
+  return {
+    id: show.id,
+    title: show.name,
+    publisher: show.publisher ?? "Podcast",
+    artwork: show.images?.[0]?.url,
+    description: show.description,
+    total: show.total_episodes,
+  };
 }
 
 function toTrack(track: ApiTrack, artworkOverride?: string): Track {
-  const images = track.album?.images ?? [];
+  const images = track.album?.images ?? track.images ?? track.show?.images ?? [];
   return {
     id: `spotify:${track.id}`,
     title: track.name,
-    artist: track.artists?.map((artist) => artist.name).join(", ") || "Spotify",
+    artist:
+      track.artists?.map((artist) => artist.name).join(", ") ||
+      track.show?.publisher ||
+      track.show?.name ||
+      "Spotify",
     artwork: artworkOverride ?? images[0]?.url ?? images[1]?.url,
     duration: Math.round(track.duration_ms / 1000),
     streamUrl: "",
@@ -114,7 +153,7 @@ function toTrack(track: ApiTrack, artworkOverride?: string): Track {
     artistName: track.artists?.[0]?.name,
     albumId: track.album?.id,
     albumName: track.album?.name,
-    releaseDate: track.album?.release_date,
+    releaseDate: track.album?.release_date ?? track.release_date,
   };
 }
 
@@ -174,8 +213,10 @@ export async function searchAll(query: string): Promise<SearchAllResult> {
     albums?: { items?: (ApiAlbum | null)[] };
     playlists?: { items?: (ApiPlaylist | null)[] };
     artists?: { items?: (ApiArtist | null)[] };
+    shows?: { items?: (ApiShow | null)[] };
+    episodes?: { items?: (ApiTrack | null)[] };
   }>(
-    `/search?q=${encodeURIComponent(query)}&type=track,album,playlist,artist&limit=${CATALOG_LIMIT}`,
+    `/search?q=${encodeURIComponent(query)}&type=track,album,playlist,artist,show,episode&market=from_token&limit=${CATALOG_LIMIT}`,
   );
 
   // Mais duas páginas de músicas (como o Spotifast, via offset): a faixa
@@ -206,7 +247,34 @@ export async function searchAll(query: string): Promise<SearchAllResult> {
     artists: (json?.artists?.items ?? [])
       .filter((item): item is ApiArtist => Boolean(item))
       .map(toArtist),
+    shows: (json?.shows?.items ?? [])
+      .filter((item): item is ApiShow => Boolean(item))
+      .map(toShow),
+    episodes: (json?.episodes?.items ?? [])
+      .filter((item): item is ApiTrack => Boolean(item))
+      .map((item) => toTrack(item)),
   };
+}
+
+export async function savedShows(): Promise<SpotifyShow[]> {
+  const json = await spotifyJson<{ items?: { show?: ApiShow | null }[] }>("/me/shows?limit=50");
+  return (json?.items ?? [])
+    .map((item) => item.show)
+    .filter((show): show is ApiShow => Boolean(show))
+    .map(toShow);
+}
+
+/** Episódios do programa, do mais novo para o mais antigo (até 100). */
+export async function showEpisodes(id: string): Promise<Track[]> {
+  const all: ApiTrack[] = [];
+  for (let offset = 0; offset < 100; offset += 50) {
+    const json = await spotifyJson<{ items?: (ApiTrack | null)[]; next?: string | null }>(
+      `/shows/${encodeURIComponent(id)}/episodes?limit=50&offset=${offset}&market=from_token`,
+    );
+    all.push(...(json?.items ?? []).filter((item): item is ApiTrack => Boolean(item)));
+    if (!json?.next) break;
+  }
+  return all.map((item) => toTrack(item));
 }
 
 export async function getArtist(id: string): Promise<SpotifyArtist> {
@@ -445,8 +513,10 @@ export async function transferPlayback(deviceId: string): Promise<void> {
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 export async function playUris(allUris: string[], allIndex: number): Promise<void> {
-  // Arquivos locais e episódios não tocam por URI de faixa: o Spotify recusa a lista toda.
-  const uris = allUris.filter((uri) => uri.startsWith("spotify:track:"));
+  // Arquivos locais não tocam por URI: o Spotify recusa a lista toda.
+  const uris = allUris.filter(
+    (uri) => uri.startsWith("spotify:track:") || uri.startsWith("spotify:episode:"),
+  );
   if (uris.length === 0) return;
   const wanted = allUris[Math.min(allIndex, allUris.length - 1)];
   const index = Math.max(0, uris.indexOf(wanted));
