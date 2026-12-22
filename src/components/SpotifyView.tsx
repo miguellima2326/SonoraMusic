@@ -1,0 +1,223 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  isConnected,
+  loginWithClientId,
+  logout,
+  SPOTIFY_REDIRECT_URI,
+} from "../lib/spotify-auth";
+import {
+  getDevices,
+  likedTracks,
+  playlists,
+  topTracks,
+  type SpotifyDevice,
+  type SpotifyPlaylist,
+} from "../lib/spotify-player";
+import { usePlayer } from "../store/player";
+import type { Track } from "../types";
+import { CardGrid } from "./CardGrid";
+import { Cover } from "./Cover";
+import { Loader, Section } from "./Section";
+import { TrackList } from "./TrackList";
+
+interface SpotifyViewProps {
+  onPlay: (tracks: Track[], index: number) => void;
+  onOpenPlaylist: (playlist: SpotifyPlaylist) => void;
+  onConnectionChange: () => void;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function SpotifyView({ onPlay, onOpenPlaylist, onConnectionChange }: SpotifyViewProps) {
+  const [connected, setConnected] = useState(() => isConnected());
+  const [clientIdInput, setClientIdInput] = useState("");
+  const [connecting, setConnecting] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [liked, setLiked] = useState<Track[]>([]);
+  const [top, setTop] = useState<Track[]>([]);
+  const [lists, setLists] = useState<SpotifyPlaylist[]>([]);
+  const [devices, setDevices] = useState<SpotifyDevice[]>([]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+
+    const [likedResult, topResult, listsResult, devicesResult] = await Promise.allSettled([
+      likedTracks(50),
+      topTracks(30),
+      playlists(),
+      getDevices(),
+    ]);
+
+    if (likedResult.status === "fulfilled") setLiked(likedResult.value);
+    if (topResult.status === "fulfilled") setTop(topResult.value);
+    if (listsResult.status === "fulfilled") setLists(listsResult.value);
+    if (devicesResult.status === "fulfilled") setDevices(devicesResult.value);
+
+    const firstFailure = [likedResult, topResult, listsResult, devicesResult].find(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+    if (firstFailure) setError(messageOf(firstFailure.reason));
+
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (connected) void load();
+  }, [connected, load]);
+
+  async function connect() {
+    const clientId = clientIdInput.trim();
+    if (!clientId) {
+      setError("Cole o Client ID do seu app criado no Spotify Developer Dashboard.");
+      return;
+    }
+
+    setConnecting(true);
+    setError(null);
+    try {
+      await loginWithClientId(clientId);
+      setConnected(true);
+      setClientIdInput("");
+      onConnectionChange();
+    } catch (err: unknown) {
+      setError(messageOf(err));
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  function disconnect() {
+    logout();
+    setConnected(false);
+    setLiked([]);
+    setTop([]);
+    setLists([]);
+    setDevices([]);
+    if (usePlayer.getState().current()?.source === "spotify") {
+      usePlayer.getState().setPlaying(false);
+    }
+    onConnectionChange();
+  }
+
+  if (!connected) {
+    return (
+      <div className="connect-card">
+        <span className="pill">Spotify Premium</span>
+        <h2>Conecte sua conta do Spotify</h2>
+        <p>
+          O Sonora usa a API oficial para buscar no catálogo inteiro, mostrar suas curtidas,
+          top do mês e playlists, e controlar a reprodução. O áudio toca no Spotify que estiver
+          aberto (player web no navegador ou app desktop) — o Sonora manda nele.
+        </p>
+
+        <ol className="steps">
+          <li>
+            Abra <strong>developer.spotify.com/dashboard</strong> e faça login.
+          </li>
+          <li>
+            Clique em <strong>Create app</strong>. Nome: <code>Sonora</code>. Em{" "}
+            <em>Redirect URI</em>, adicione exatamente: <code>{SPOTIFY_REDIRECT_URI}</code>
+          </li>
+          <li>
+            Marque <strong>Web API</strong> e salve.
+          </li>
+          <li>
+            Copie o <strong>Client ID</strong> e cole abaixo.
+          </li>
+        </ol>
+
+        <div className="connect-row">
+          <input
+            value={clientIdInput}
+            onChange={(event) => setClientIdInput(event.target.value)}
+            placeholder="Client ID"
+            spellCheck={false}
+            autoComplete="off"
+          />
+          <button className="primary" onClick={() => void connect()} disabled={connecting}>
+            {connecting ? "Aguardando login no navegador…" : "Conectar com Spotify"}
+          </button>
+        </div>
+
+        {error && <div className="error inline">{error}</div>}
+      </div>
+    );
+  }
+
+  const hasAvailableDevice = devices.some((device) => device.id);
+  const activeDevice = devices.find((device) => device.is_active && device.id);
+
+  return (
+    <>
+      <div className="spotify-head">
+        <div className="device-line">
+          <span className={`device-dot ${activeDevice ? "" : "warn"}`} />
+          {activeDevice
+            ? `Spotify tocando em: ${activeDevice.name}`
+            : hasAvailableDevice
+              ? "Spotify disponível — dê play em algo para ativar"
+              : "Nenhum dispositivo Spotify aberto"}
+        </div>
+        <button className="ghost" onClick={disconnect}>
+          Desconectar
+        </button>
+      </div>
+
+      {!hasAvailableDevice && (
+        <div className="notice">
+          Abra o <strong>player web do Spotify</strong> (open.spotify.com no Firefox) ou o app
+          desktop, dê play em qualquer música uma vez e volte aqui. O Sonora usa esse
+          dispositivo para tocar.
+        </div>
+      )}
+
+      {loading ? (
+        <Loader label="Carregando sua biblioteca do Spotify…" />
+      ) : (
+        <>
+          {error && <div className="error">{error}</div>}
+
+          {top.length > 0 && (
+            <Section title="Seu top do mês" hint="Spotify">
+              <CardGrid tracks={top} onPlay={onPlay} />
+            </Section>
+          )}
+
+          {liked.length > 0 && (
+            <Section title="Suas músicas curtidas" hint={`${liked.length} faixas`}>
+              <TrackList tracks={liked} onPlay={onPlay} />
+            </Section>
+          )}
+
+          {lists.length > 0 && (
+            <Section title="Suas playlists" hint={`${lists.length} playlists`}>
+              <div className="grid">
+                {lists.map((playlist) => (
+                  <button
+                    key={playlist.id}
+                    className="card"
+                    onClick={() => onOpenPlaylist(playlist)}
+                  >
+                    <Cover src={playlist.artwork} alt={playlist.title} iconSize={26} />
+                    <strong>{playlist.title}</strong>
+                    <small>
+                      {playlist.owner} · {playlist.count} faixas
+                    </small>
+                  </button>
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {top.length === 0 && liked.length === 0 && lists.length === 0 && !error && (
+            <div className="empty">Sua biblioteca do Spotify está vazia.</div>
+          )}
+        </>
+      )}
+    </>
+  );
+}

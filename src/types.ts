@@ -1,4 +1,4 @@
-export type Source = "audius" | "archive" | "radio";
+export type Source = "audius" | "archive" | "radio" | "spotify";
 
 export interface Track {
   id: string;
@@ -7,8 +7,11 @@ export interface Track {
   artwork?: string;
   /** Segundos. Ausente em rádios (transmissão ao vivo). */
   duration?: number;
+  /** Vazio para faixas do Spotify (o áudio toca no app deles). */
   streamUrl: string;
   source: Source;
+  /** URI spotify:track:... quando source === "spotify". */
+  uri?: string;
   permalink?: string;
 }
 
@@ -24,4 +27,5 @@ export interface SearchResult {
   tracks: Track[];
   stations: Track[];
   albums: Album[];
+  spotify: Track[];
 }

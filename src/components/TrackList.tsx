@@ -8,6 +8,7 @@ const SOURCE_LABEL: Record<Track["source"], string> = {
   audius: "Audius",
   archive: "Archive",
   radio: "Rádio",
+  spotify: "Spotify",
 };
 
 interface TrackListProps {

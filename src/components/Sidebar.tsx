@@ -1,4 +1,4 @@
-import { CompassIcon, HeartIcon, RadioIcon } from "./Icons";
+import { CompassIcon, HeartIcon, RadioIcon, SpotifyIcon } from "./Icons";
 import type { ViewKind } from "../App";
 
 interface SidebarProps {
@@ -28,6 +28,9 @@ export function Sidebar({ view, onNavigate, favoriteCount }: SidebarProps) {
         <button className={view === "home" ? "active" : ""} onClick={() => onNavigate("home")}>
           <CompassIcon size={18} /> Descobrir
         </button>
+        <button className={view === "spotify" ? "active" : ""} onClick={() => onNavigate("spotify")}>
+          <SpotifyIcon size={18} /> Spotify
+        </button>
         <button className={view === "radio" ? "active" : ""} onClick={() => onNavigate("radio")}>
           <RadioIcon size={18} /> Rádios
         </button>
@@ -41,7 +44,7 @@ export function Sidebar({ view, onNavigate, favoriteCount }: SidebarProps) {
       </nav>
 
       <div className="sidebar-foot">
-        Streaming via Audius, Internet Archive e Radio Browser.
+        Audius, Internet Archive, Radio Browser e Spotify.
         <br />
         Sem anúncios. Sem login.
       </div>

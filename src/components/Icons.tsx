@@ -159,6 +159,17 @@ export function RadioIcon(props: IconProps) {
   );
 }
 
+export function SpotifyIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="9.5" />
+      <path d="M7.2 9.6c3.2-1 6.8-.6 9.6 1" />
+      <path d="M7.8 12.6c2.6-.8 5.5-.4 7.8.9" />
+      <path d="M8.4 15.4c2-.6 4.2-.3 6 .7" />
+    </Svg>
+  );
+}
+
 export function MusicIcon(props: IconProps) {
   return (
     <Svg {...props}>

@@ -4,16 +4,20 @@ import { CardGrid } from "./components/CardGrid";
 import { Cover } from "./components/Cover";
 import { PlayIcon, SearchIcon } from "./components/Icons";
 import { PlayerBar } from "./components/PlayerBar";
+import { Loader, Section } from "./components/Section";
 import { Sidebar } from "./components/Sidebar";
+import { SpotifyView } from "./components/SpotifyView";
 import { TrackList } from "./components/TrackList";
 import { audio } from "./lib/audio";
+import { playlistTracks, type SpotifyPlaylist } from "./lib/spotify-player";
 import { archive, audius, radio, searchEverything } from "./providers";
+import { spotifyConnected, spotifyTrending } from "./providers/spotify";
 import { usePlayer } from "./store/player";
 import type { Album, SearchResult, Track } from "./types";
 
-export type ViewKind = "home" | "search" | "favorites" | "radio" | "album";
+export type ViewKind = "home" | "search" | "favorites" | "radio" | "album" | "spotify";
 
-const EMPTY_RESULTS: SearchResult = { tracks: [], stations: [], albums: [] };
+const EMPTY_RESULTS: SearchResult = { tracks: [], stations: [], albums: [], spotify: [] };
 
 export default function App() {
   const [view, setView] = useState<ViewKind>("home");
@@ -21,8 +25,10 @@ export default function App() {
   const [results, setResults] = useState<SearchResult>(EMPTY_RESULTS);
   const [searching, setSearching] = useState(false);
   const [trending, setTrending] = useState<Track[]>([]);
+  const [spotifyTop, setSpotifyTop] = useState<Track[]>([]);
   const [stations, setStations] = useState<Track[]>([]);
   const [homeLoading, setHomeLoading] = useState(true);
+  const [spotifyTick, setSpotifyTick] = useState(0);
   const [album, setAlbum] = useState<{
     data: Album;
     tracks: Track[];
@@ -32,32 +38,39 @@ export default function App() {
 
   const favorites = usePlayer((state) => state.favorites);
   const playing = usePlayer((state) => state.playing);
+  const storeError = usePlayer((state) => state.error);
 
   const play = useCallback((tracks: Track[], index: number) => {
     usePlayer.getState().playQueue(tracks, index);
   }, []);
 
-  // Destaques da home
+  // Destaques da home (reconsulta quando o Spotify conecta/desconecta)
   useEffect(() => {
     let alive = true;
+    const spotifyPromise = spotifyConnected()
+      ? spotifyTrending()
+      : Promise.resolve<Track[]>([]);
 
-    void Promise.allSettled([audius.trending!(), radio.trending!()]).then(([trendingResult, radioResult]) => {
-      if (!alive) return;
+    void Promise.allSettled([audius.trending!(), radio.trending!(), spotifyPromise]).then(
+      ([trendingResult, radioResult, spotifyResult]) => {
+        if (!alive) return;
 
-      if (trendingResult.status === "fulfilled") setTrending(trendingResult.value);
-      if (radioResult.status === "fulfilled") setStations(radioResult.value);
+        if (trendingResult.status === "fulfilled") setTrending(trendingResult.value);
+        if (radioResult.status === "fulfilled") setStations(radioResult.value);
+        setSpotifyTop(spotifyResult.status === "fulfilled" ? spotifyResult.value : []);
 
-      if (trendingResult.status === "rejected" && radioResult.status === "rejected") {
-        setError("As APIs não responderam. Verifique sua conexão com a internet.");
-      }
+        if (trendingResult.status === "rejected" && radioResult.status === "rejected") {
+          setError("As APIs não responderam. Verifique sua conexão com a internet.");
+        }
 
-      setHomeLoading(false);
-    });
+        setHomeLoading(false);
+      },
+    );
 
     return () => {
       alive = false;
     };
-  }, []);
+  }, [spotifyTick]);
 
   // Busca com debounce
   useEffect(() => {
@@ -88,7 +101,7 @@ export default function App() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, spotifyTick]);
 
   // Ponte entre o elemento <audio> e o estado global
   useEffect(() => {
@@ -104,6 +117,7 @@ export default function App() {
       store().setPosition(audio.currentTime);
     };
     const onError = () => {
+      if (store().current()?.source === "spotify") return;
       store().setBuffering(false);
       store().setPlaying(false);
       setError("Não consegui tocar esta faixa. Tente outra.");
@@ -181,6 +195,7 @@ export default function App() {
     const startedAt = Date.now();
     const timer = window.setInterval(() => {
       const player = usePlayer.getState();
+      if (player.current()?.source === "spotify") return;
 
       if (player.position > 0.5) {
         window.clearInterval(timer);
@@ -213,11 +228,38 @@ export default function App() {
     }
   }, []);
 
+  const openSpotifyPlaylist = useCallback(async (playlist: SpotifyPlaylist) => {
+    const data: Album = {
+      id: `spotify:${playlist.id}`,
+      title: playlist.title,
+      artist: playlist.owner,
+      artwork: playlist.artwork,
+    };
+
+    setView("album");
+    setError(null);
+    setAlbum({ data, tracks: [], loading: true });
+
+    try {
+      const tracks = await playlistTracks(playlist.id);
+      setAlbum({ data, tracks, loading: false });
+    } catch (err: unknown) {
+      setAlbum({ data, tracks: [], loading: false });
+      setError(err instanceof Error ? err.message : "Não consegui abrir a playlist.");
+    }
+  }, []);
+
   const navigate = (next: ViewKind) => {
     setView(next);
     setError(null);
   };
 
+  const dismissError = () => {
+    setError(null);
+    usePlayer.getState().setError(null);
+  };
+
+  const shownError = storeError ?? error;
   let body: ReactNode = null;
 
   if (view === "home") {
@@ -227,13 +269,17 @@ export default function App() {
           <span className="pill">Sem anúncios · Sem login</span>
           <h2>Música livre, direto na sua máquina.</h2>
           <p>
-            Streaming do Audius, Internet Archive e rádios do mundo inteiro. Nada para baixar,
-            nenhuma conta para criar, nenhuma propaganda.
+            {spotifyConnected()
+              ? "Seu catálogo do Spotify com controles de player, mais Audius, Internet Archive e rádios do mundo inteiro."
+              : "Streaming do Audius, Internet Archive e rádios do mundo inteiro. Conecte o Spotify Premium na aba lateral para acessar o catálogo completo."}
           </p>
           <button
             className="primary"
-            onClick={() => trending.length > 0 && play(trending, 0)}
-            disabled={trending.length === 0}
+            onClick={() => {
+              const list = spotifyTop.length > 0 ? spotifyTop : trending;
+              if (list.length > 0) play(list, 0);
+            }}
+            disabled={trending.length === 0 && spotifyTop.length === 0}
           >
             <PlayIcon size={17} /> Tocar em alta
           </button>
@@ -243,6 +289,12 @@ export default function App() {
           <Loader label="Buscando destaques…" />
         ) : (
           <>
+            {spotifyTop.length > 0 && (
+              <Section title="Seu top no Spotify" hint="últimas 4 semanas">
+                <CardGrid tracks={spotifyTop} onPlay={play} />
+              </Section>
+            )}
+
             <Section title="Em alta no Audius" hint={`${trending.length} faixas`}>
               <CardGrid tracks={trending} onPlay={play} />
             </Section>
@@ -264,12 +316,19 @@ export default function App() {
     } else if (
       results.tracks.length === 0 &&
       results.stations.length === 0 &&
-      results.albums.length === 0
+      results.albums.length === 0 &&
+      results.spotify.length === 0
     ) {
       body = <div className="empty">Nada encontrado para “{term}”.</div>;
     } else {
       body = (
         <>
+          {results.spotify.length > 0 && (
+            <Section title="Spotify" hint={`${results.spotify.length} faixas`}>
+              <TrackList tracks={results.spotify} onPlay={play} />
+            </Section>
+          )}
+
           {results.tracks.length > 0 && (
             <Section title="Músicas" hint={`${results.tracks.length} no Audius`}>
               <TrackList tracks={results.tracks} onPlay={play} />
@@ -307,13 +366,23 @@ export default function App() {
         <TrackList tracks={stations} onPlay={play} />
       </Section>
     );
+  } else if (view === "spotify") {
+    body = (
+      <SpotifyView
+        onPlay={play}
+        onOpenPlaylist={openSpotifyPlaylist}
+        onConnectionChange={() => setSpotifyTick((tick) => tick + 1)}
+      />
+    );
   } else if (view === "album" && album) {
+    const fromSpotify = album.data.id.startsWith("spotify:");
+
     body = (
       <>
         <div className="album-head">
           <Cover src={album.data.artwork} alt={album.data.title} iconSize={44} />
           <div>
-            <span className="pill">Internet Archive</span>
+            <span className="pill">{fromSpotify ? "Spotify" : "Internet Archive"}</span>
             <h2>{album.data.title}</h2>
             <p>
               {album.data.artist}
@@ -324,13 +393,13 @@ export default function App() {
               disabled={album.tracks.length === 0}
               onClick={() => album.tracks.length > 0 && play(album.tracks, 0)}
             >
-              <PlayIcon size={17} /> Tocar álbum
+              <PlayIcon size={17} /> Tocar {fromSpotify ? "playlist" : "álbum"}
             </button>
           </div>
         </div>
 
         {album.loading ? (
-          <Loader label="Abrindo álbum…" />
+          <Loader label="Abrindo…" />
         ) : (
           <TrackList tracks={album.tracks} onPlay={play} />
         )}
@@ -361,9 +430,9 @@ export default function App() {
         </header>
 
         <div className="content">
-          {error && (
-            <div className="error" onClick={() => setError(null)}>
-              {error}
+          {shownError && (
+            <div className="error" onClick={dismissError}>
+              {shownError}
             </div>
           )}
           {body}
@@ -371,35 +440,6 @@ export default function App() {
       </main>
 
       <PlayerBar />
-    </div>
-  );
-}
-
-function Section({
-  title,
-  hint,
-  children,
-}: {
-  title: string;
-  hint?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section className="section">
-      <div className="section-head">
-        <h3>{title}</h3>
-        {hint && <span>{hint}</span>}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Loader({ label }: { label: string }) {
-  return (
-    <div className="loader">
-      <span className="spinner" />
-      <span>{label}</span>
     </div>
   );
 }

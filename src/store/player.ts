@@ -1,10 +1,12 @@
 import { create } from "zustand";
 import { audio } from "../lib/audio";
+import * as spotifyPlayer from "../lib/spotify-player";
 import type { Track } from "../types";
 
 export type RepeatMode = "off" | "all" | "one";
 
 const FAV_KEY = "sonora:favorites";
+const SPOTIFY_QUEUE_LIMIT = 100;
 
 function loadFavorites(): Track[] {
   try {
@@ -23,6 +25,14 @@ function saveFavorites(favorites: Track[]) {
   } catch {
     /* armazenamento indisponível: segue sem persistir */
   }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function isSpotify(track: Track | undefined): boolean {
+  return track?.source === "spotify";
 }
 
 function updateMediaSession(track: Track) {
@@ -50,6 +60,7 @@ interface PlayerState {
   duration: number;
   buffering: boolean;
   favorites: Track[];
+  error: string | null;
 
   current(): Track | undefined;
   playQueue(tracks: Track[], startIndex?: number): void;
@@ -65,8 +76,75 @@ interface PlayerState {
   setDuration(duration: number): void;
   setBuffering(buffering: boolean): void;
   setPlaying(playing: boolean): void;
+  setError(error: string | null): void;
   toggleFavorite(track: Track): void;
   isFavorite(id: string): boolean;
+}
+
+/* ---------- sincronização com o Spotify Connect ---------- */
+
+let spotifyPoll: number | null = null;
+
+function stopSpotifyPoll() {
+  if (spotifyPoll !== null) {
+    window.clearInterval(spotifyPoll);
+    spotifyPoll = null;
+  }
+}
+
+async function syncSpotify() {
+  const state = usePlayer.getState();
+  if (!isSpotify(state.current())) {
+    stopSpotifyPoll();
+    return;
+  }
+
+  try {
+    const playback = await spotifyPlayer.getPlaybackState();
+
+    if (!playback) {
+      // 204: nenhum dispositivo ativo
+      usePlayer.setState({ playing: false, buffering: false });
+      return;
+    }
+
+    const uri = playback.item?.uri;
+    let index = state.index;
+    if (uri) {
+      const found = state.queue.findIndex((track) => track.uri === uri);
+      if (found >= 0) index = found;
+    }
+
+    usePlayer.setState({
+      index,
+      playing: playback.is_playing,
+      position: (playback.progress_ms ?? 0) / 1000,
+      duration: playback.item?.duration_ms
+        ? playback.item.duration_ms / 1000
+        : state.duration,
+      buffering: false,
+      shuffle: playback.shuffle_state ?? state.shuffle,
+      repeat:
+        playback.repeat_state === "track"
+          ? "one"
+          : playback.repeat_state === "context"
+            ? "all"
+            : playback.repeat_state
+              ? "off"
+              : state.repeat,
+    });
+  } catch {
+    /* erro transitório: tenta de novo no próximo tick */
+  }
+}
+
+function startSpotifyPoll() {
+  stopSpotifyPoll();
+  spotifyPoll = window.setInterval(() => void syncSpotify(), 1500);
+}
+
+function syncSoon() {
+  window.setTimeout(() => void syncSpotify(), 450);
 }
 
 export const usePlayer = create<PlayerState>((set, get) => ({
@@ -81,6 +159,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   duration: 0,
   buffering: false,
   favorites: loadFavorites(),
+  error: null,
 
   current() {
     const { queue, index } = get();
@@ -91,6 +170,46 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     const track = tracks[startIndex];
     if (!track) return;
 
+    updateMediaSession(track);
+
+    if (isSpotify(track)) {
+      audio.pause();
+
+      const uris = tracks
+        .slice(0, SPOTIFY_QUEUE_LIMIT)
+        .map((item) => item.uri)
+        .filter((uri): uri is string => Boolean(uri));
+
+      set({
+        queue: tracks,
+        index: startIndex,
+        playing: true,
+        position: 0,
+        duration: track.duration ?? 0,
+        buffering: true,
+        error: null,
+      });
+
+      startSpotifyPoll();
+
+      void spotifyPlayer
+        .playUris(uris, Math.min(startIndex, uris.length - 1))
+        .then(() => {
+          set({ buffering: false });
+          syncSoon();
+        })
+        .catch((error: unknown) => {
+          stopSpotifyPoll();
+          set({ playing: false, buffering: false, error: messageOf(error) });
+        });
+      return;
+    }
+
+    // tocando algo local/Audius/rádio: para o Spotify se estava mandando nele
+    const wasSpotify = isSpotify(get().current());
+    stopSpotifyPoll();
+    if (wasSpotify) void spotifyPlayer.pausePlayback().catch(() => undefined);
+
     set({
       queue: tracks,
       index: startIndex,
@@ -98,11 +217,11 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       position: 0,
       duration: track.duration ?? 0,
       buffering: true,
+      error: null,
     });
 
     audio.src = track.streamUrl;
     audio.volume = get().muted ? 0 : get().volume;
-    updateMediaSession(track);
 
     void audio.play().catch(() => {
       // autoplay bloqueado ou stream fora do ar
@@ -111,10 +230,21 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   },
 
   toggle() {
-    const { playing, index } = get();
-    if (index < 0) return;
+    const state = get();
+    const track = state.current();
+    if (!track) return;
 
-    if (playing) {
+    if (isSpotify(track)) {
+      const next = !state.playing;
+      set({ playing: next });
+      const call = next ? spotifyPlayer.resumePlayback() : spotifyPlayer.pausePlayback();
+      void call.catch((error: unknown) => {
+        set({ playing: !next, error: messageOf(error) });
+      });
+      return;
+    }
+
+    if (state.playing) {
       audio.pause();
       set({ playing: false });
       return;
@@ -127,8 +257,22 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   },
 
   next(auto = false) {
-    const { queue, index, shuffle, repeat } = get();
+    const state = get();
+    const { queue, index, shuffle, repeat } = state;
     if (queue.length === 0 || index < 0) return;
+
+    if (isSpotify(state.current())) {
+      if (auto && repeat === "one") {
+        get().seek(0);
+        return;
+      }
+      set({ buffering: true });
+      void spotifyPlayer
+        .nextTrack()
+        .then(syncSoon)
+        .catch((error: unknown) => set({ buffering: false, error: messageOf(error) }));
+      return;
+    }
 
     if (auto && repeat === "one") {
       audio.currentTime = 0;
@@ -160,8 +304,22 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   },
 
   prev() {
-    const { queue, index, position } = get();
+    const state = get();
+    const { queue, index, position } = state;
     if (queue.length === 0 || index < 0) return;
+
+    if (isSpotify(state.current())) {
+      if (position > 3) {
+        get().seek(0);
+        return;
+      }
+      set({ buffering: true });
+      void spotifyPlayer
+        .prevTrack()
+        .then(syncSoon)
+        .catch((error: unknown) => set({ buffering: false, error: messageOf(error) }));
+      return;
+    }
 
     if (position > 3) {
       get().seek(0);
@@ -172,7 +330,17 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   },
 
   seek(seconds) {
-    if (get().index < 0) return;
+    const state = get();
+    if (state.index < 0) return;
+
+    if (isSpotify(state.current())) {
+      set({ position: seconds });
+      void spotifyPlayer
+        .seekTo(seconds * 1000)
+        .catch((error: unknown) => set({ error: messageOf(error) }));
+      return;
+    }
+
     const limit = audio.duration;
     const target = Number.isFinite(limit) && limit > 0 ? Math.min(seconds, limit) : seconds;
     try {
@@ -185,25 +353,55 @@ export const usePlayer = create<PlayerState>((set, get) => ({
 
   setVolume(volume) {
     const next = Math.min(1, Math.max(0, volume));
+
+    if (isSpotify(get().current())) {
+      set({ volume: next, muted: false });
+      void spotifyPlayer.setSpotifyVolume(next * 100).catch(() => undefined);
+      return;
+    }
+
     audio.volume = next;
     audio.muted = false;
     set({ volume: next, muted: false });
   },
 
   toggleMute() {
-    const muted = !get().muted;
+    const state = get();
+    const muted = !state.muted;
+
+    if (isSpotify(state.current())) {
+      set({ muted });
+      void spotifyPlayer
+        .setSpotifyVolume(muted ? 0 : state.volume * 100)
+        .catch(() => undefined);
+      return;
+    }
+
     audio.muted = muted;
     set({ muted });
   },
 
   toggleShuffle() {
-    set({ shuffle: !get().shuffle });
+    const state = get();
+    const shuffle = !state.shuffle;
+    set({ shuffle });
+
+    if (isSpotify(state.current())) {
+      void spotifyPlayer.setSpotifyShuffle(shuffle).catch((error: unknown) => {
+        set({ shuffle: !shuffle, error: messageOf(error) });
+      });
+    }
   },
 
   cycleRepeat() {
     const order: RepeatMode[] = ["off", "all", "one"];
-    const nextMode = order[(order.indexOf(get().repeat) + 1) % order.length];
-    set({ repeat: nextMode });
+    const repeat = order[(order.indexOf(get().repeat) + 1) % order.length];
+    set({ repeat });
+
+    if (isSpotify(get().current())) {
+      const apiState = repeat === "one" ? "track" : repeat === "all" ? "context" : "off";
+      void spotifyPlayer.setSpotifyRepeat(apiState).catch(() => undefined);
+    }
   },
 
   setPosition(position) {
@@ -220,6 +418,10 @@ export const usePlayer = create<PlayerState>((set, get) => ({
 
   setPlaying(playing) {
     set({ playing });
+  },
+
+  setError(error) {
+    set({ error });
   },
 
   toggleFavorite(track) {
