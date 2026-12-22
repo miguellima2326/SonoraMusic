@@ -1,0 +1,317 @@
+import { useCallback, useEffect, useState } from "react";
+import { loadAuth, logout } from "../lib/spotify-auth";
+import { getDevices, type SpotifyDevice } from "../lib/spotify-player";
+import { usePlayer } from "../store/player";
+import { ACCENT_PRESETS, useSettings, type ThemeMode } from "../store/settings";
+
+interface SettingsViewProps {
+  onConnectionChange: () => void;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function Toggle({
+  checked,
+  onChange,
+  label,
+  hint,
+}: {
+  checked: boolean;
+  onChange: (value: boolean) => void;
+  label: string;
+  hint?: string;
+}) {
+  return (
+    <div className="set-toggle">
+      <div>
+        <strong>{label}</strong>
+        {hint && <span>{hint}</span>}
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        className={`switch ${checked ? "on" : ""}`}
+        onClick={() => onChange(!checked)}
+      >
+        <i />
+      </button>
+    </div>
+  );
+}
+
+const THEMES: { value: ThemeMode; label: string }[] = [
+  { value: "dark", label: "Escuro" },
+  { value: "light", label: "Claro" },
+  { value: "system", label: "Sistema" },
+];
+
+const SHORTCUTS: [string, string][] = [
+  ["Espaço", "Tocar / pausar"],
+  ["Shift + →", "Próxima faixa"],
+  ["Shift + ←", "Faixa anterior"],
+  ["→ / ←", "Avançar / voltar 5 segundos"],
+  ["Ctrl + K", "Focar a busca"],
+  ["+ / −", "Aumentar / diminuir volume"],
+  ["M", "Silenciar / reativar"],
+  ["L", "Abrir / fechar letras"],
+  ["Q", "Abrir / fechar fila"],
+  ["Esc", "Fechar painéis"],
+];
+
+export function SettingsView({ onConnectionChange }: SettingsViewProps) {
+  const theme = useSettings((state) => state.theme);
+  const accent = useSettings((state) => state.accent);
+  const accentFromArt = useSettings((state) => state.accentFromArt);
+  const compactRows = useSettings((state) => state.compactRows);
+  const preferredDeviceId = useSettings((state) => state.preferredDeviceId);
+  const searchHistory = useSettings((state) => state.searchHistory);
+  const recent = useSettings((state) => state.recent);
+
+  const setTheme = useSettings((state) => state.setTheme);
+  const setAccent = useSettings((state) => state.setAccent);
+  const setAccentFromArt = useSettings((state) => state.setAccentFromArt);
+  const setCompactRows = useSettings((state) => state.setCompactRows);
+  const setPreferredDevice = useSettings((state) => state.setPreferredDevice);
+  const clearSearchHistory = useSettings((state) => state.clearSearchHistory);
+  const clearRecent = useSettings((state) => state.clearRecent);
+
+  const favorites = usePlayer((state) => state.favorites);
+  const clearFavorites = usePlayer((state) => state.clearFavorites);
+
+  const [auth, setAuth] = useState(() => loadAuth());
+  const [devices, setDevices] = useState<SpotifyDevice[]>([]);
+  const [devicesError, setDevicesError] = useState<string | null>(null);
+  const [loadingDevices, setLoadingDevices] = useState(false);
+
+  const refreshDevices = useCallback(async () => {
+    if (!loadAuth()) {
+      setDevices([]);
+      return;
+    }
+    setLoadingDevices(true);
+    try {
+      setDevices(await getDevices());
+      setDevicesError(null);
+    } catch (err: unknown) {
+      setDevicesError(messageOf(err));
+    } finally {
+      setLoadingDevices(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshDevices();
+  }, [refreshDevices]);
+
+  const disconnect = () => {
+    logout();
+    setAuth(null);
+    setDevices([]);
+    onConnectionChange();
+  };
+
+  const maskedClientId = auth
+    ? `${auth.clientId.slice(0, 6)}…${auth.clientId.slice(-4)}`
+    : null;
+
+  return (
+    <div className="settings">
+      <section className="set-section">
+        <h3>Aparência</h3>
+
+        <div className="set-row">
+          <div>
+            <strong>Tema</strong>
+            <span>Claro, escuro ou acompanhando o sistema</span>
+          </div>
+          <div className="segmented">
+            {THEMES.map((item) => (
+              <button
+                key={item.value}
+                className={theme === item.value ? "active" : ""}
+                onClick={() => setTheme(item.value)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="set-row">
+          <div>
+            <strong>Cor de destaque</strong>
+            <span>Usada nos botões, brilhos e realces</span>
+          </div>
+          <div className="swatches">
+            {ACCENT_PRESETS.map((preset) => (
+              <button
+                key={preset.value}
+                className={`swatch ${accent.toLowerCase() === preset.value ? "active" : ""}`}
+                style={{ background: preset.value }}
+                onClick={() => {
+                  setAccent(preset.value);
+                  setAccentFromArt(false);
+                }}
+                title={preset.name}
+                aria-label={preset.name}
+              />
+            ))}
+            <label className="swatch custom" title="Cor personalizada">
+              <input
+                type="color"
+                value={accent}
+                onChange={(event) => {
+                  setAccent(event.target.value);
+                  setAccentFromArt(false);
+                }}
+              />
+            </label>
+          </div>
+        </div>
+
+        <Toggle
+          checked={accentFromArt}
+          onChange={setAccentFromArt}
+          label="Tingir a interface com a capa da música"
+          hint="A cor de destaque segue a arte da faixa tocando"
+        />
+
+        <Toggle
+          checked={compactRows}
+          onChange={setCompactRows}
+          label="Listas compactas"
+          hint="Linhas menores, sem capa nas faixas dos painéis"
+        />
+      </section>
+
+      <section className="set-section">
+        <h3>Reprodução</h3>
+
+        <div className="set-row">
+          <div>
+            <strong>Dispositivo preferido</strong>
+            <span>Onde o Spotify toca quando a fila começa</span>
+          </div>
+          <div className="device-select">
+            <select
+              value={preferredDeviceId ?? ""}
+              onChange={(event) => setPreferredDevice(event.target.value || null)}
+            >
+              <option value="">Automático (dispositivo ativo)</option>
+              {devices
+                .filter((device) => device.id)
+                .map((device) => (
+                  <option key={device.id} value={device.id ?? ""}>
+                    {device.name}
+                    {device.type === "Computer" ? " (computador)" : ""}
+                  </option>
+                ))}
+            </select>
+            <button className="ghost" onClick={() => void refreshDevices()} disabled={loadingDevices}>
+              {loadingDevices ? "Atualizando…" : "Atualizar"}
+            </button>
+          </div>
+        </div>
+
+        {!auth && (
+          <p className="set-note">Conecte o Spotify para escolher um dispositivo.</p>
+        )}
+        {devicesError && <p className="set-note warn">{devicesError}</p>}
+        <p className="set-note">
+          Qualidade do áudio, equalização e emparelhamento são definidos no próprio app do
+          Spotify — o Sonora controla a reprodução via Spotify Connect.
+        </p>
+      </section>
+
+      <section className="set-section">
+        <h3>Conta</h3>
+        {auth ? (
+          <div className="set-row">
+            <div>
+              <strong>Spotify conectado</strong>
+              <span>
+                Client ID {maskedClientId} · tokens salvos só neste computador
+              </span>
+            </div>
+            <button className="ghost danger" onClick={disconnect}>
+              Desconectar
+            </button>
+          </div>
+        ) : (
+          <p className="set-note">
+            Nenhuma conta conectada. Abra <strong>Top</strong> ou <strong>Biblioteca</strong>{" "}
+            para colar seu Client ID e entrar com o Spotify.
+          </p>
+        )}
+      </section>
+
+      <section className="set-section">
+        <h3>Dados locais</h3>
+
+        <div className="set-row">
+          <div>
+            <strong>Histórico de buscas</strong>
+            <span>{searchHistory.length} buscas salvas</span>
+          </div>
+          <button
+            className="ghost"
+            onClick={clearSearchHistory}
+            disabled={searchHistory.length === 0}
+          >
+            Limpar
+          </button>
+        </div>
+
+        <div className="set-row">
+          <div>
+            <strong>Tocadas recentemente</strong>
+            <span>{recent.length} faixas no histórico</span>
+          </div>
+          <button className="ghost" onClick={clearRecent} disabled={recent.length === 0}>
+            Limpar
+          </button>
+        </div>
+
+        <div className="set-row">
+          <div>
+            <strong>Favoritas</strong>
+            <span>{favorites.length} faixas salvas no app</span>
+          </div>
+          <button className="ghost" onClick={clearFavorites} disabled={favorites.length === 0}>
+            Limpar
+          </button>
+        </div>
+
+        <p className="set-note">
+          Tokens do Spotify, preferências e favoritas ficam no armazenamento local do app
+          (localStorage). Letras são buscadas no LRCLIB e ficam em cache só na memória.
+        </p>
+      </section>
+
+      <section className="set-section">
+        <h3>Atalhos</h3>
+        <div className="shortcut-grid">
+          {SHORTCUTS.map(([keys, action]) => (
+            <div key={keys} className="shortcut">
+              <kbd>{keys}</kbd>
+              <span>{action}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="set-section">
+        <h3>Sobre</h3>
+        <p className="set-note">
+          <strong>Sonora 0.2.0</strong> — player desktop em Tauri + React usando a API oficial
+          do Spotify (Web API + Spotify Connect) e letras do LRCLIB. Inspirado em recursos do
+          Spotifast. Sem anúncios extras.
+        </p>
+      </section>
+    </div>
+  );
+}

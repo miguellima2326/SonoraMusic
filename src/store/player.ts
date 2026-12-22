@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { audio } from "../lib/audio";
 import * as spotifyPlayer from "../lib/spotify-player";
 import type { Track } from "../types";
+import { useSettings } from "./settings";
 
 export type RepeatMode = "off" | "all" | "one";
 
@@ -79,11 +80,20 @@ interface PlayerState {
   setError(error: string | null): void;
   toggleFavorite(track: Track): void;
   isFavorite(id: string): boolean;
+  clearFavorites(): void;
 }
 
 /* ---------- sincronização com o Spotify Connect ---------- */
 
 let spotifyPoll: number | null = null;
+let lastRecordedUri: string | null = null;
+
+function recordRecent(track: Track | undefined) {
+  if (!track || track.source !== "spotify" || !track.uri) return;
+  if (lastRecordedUri === track.uri) return;
+  lastRecordedUri = track.uri;
+  useSettings.getState().pushRecent(track);
+}
 
 function stopSpotifyPoll() {
   if (spotifyPoll !== null) {
@@ -113,6 +123,10 @@ async function syncSpotify() {
     if (uri) {
       const found = state.queue.findIndex((track) => track.uri === uri);
       if (found >= 0) index = found;
+    }
+
+    if (playback.is_playing || index >= 0) {
+      recordRecent(state.queue[index]);
     }
 
     usePlayer.setState({
@@ -190,6 +204,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
         error: null,
       });
 
+      recordRecent(track);
       startSpotifyPoll();
 
       void spotifyPlayer
@@ -435,5 +450,10 @@ export const usePlayer = create<PlayerState>((set, get) => ({
 
   isFavorite(id) {
     return get().favorites.some((item) => item.id === id);
+  },
+
+  clearFavorites() {
+    saveFavorites([]);
+    set({ favorites: [] });
   },
 }));

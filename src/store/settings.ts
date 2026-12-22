@@ -1,0 +1,174 @@
+import { create } from "zustand";
+import type { Track } from "../types";
+
+export type ThemeMode = "dark" | "light" | "system";
+
+const STORAGE_KEY = "sonora:settings";
+const HISTORY_LIMIT = 8;
+const RECENT_LIMIT = 30;
+
+export const ACCENT_PRESETS: { name: string; value: string }[] = [
+  { name: "Roxo", value: "#8b5cf6" },
+  { name: "Spotify", value: "#1db954" },
+  { name: "Ciano", value: "#22d3ee" },
+  { name: "Rosa", value: "#ec4899" },
+  { name: "Laranja", value: "#f97316" },
+  { name: "Vermelho", value: "#ef4444" },
+];
+
+interface PersistedSettings {
+  theme: ThemeMode;
+  accent: string;
+  accentFromArt: boolean;
+  compactRows: boolean;
+  preferredDeviceId: string | null;
+  lyricsOpen: boolean;
+  queueOpen: boolean;
+  searchHistory: string[];
+  recent: Track[];
+}
+
+const DEFAULTS: PersistedSettings = {
+  theme: "system",
+  accent: "#8b5cf6",
+  accentFromArt: false,
+  compactRows: false,
+  preferredDeviceId: null,
+  lyricsOpen: false,
+  queueOpen: false,
+  searchHistory: [],
+  recent: [],
+};
+
+function load(): PersistedSettings {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { ...DEFAULTS };
+    const parsed = JSON.parse(raw) as Partial<PersistedSettings>;
+    return {
+      theme:
+        parsed.theme === "dark" || parsed.theme === "light" || parsed.theme === "system"
+          ? parsed.theme
+          : DEFAULTS.theme,
+      accent: typeof parsed.accent === "string" ? parsed.accent : DEFAULTS.accent,
+      accentFromArt: Boolean(parsed.accentFromArt),
+      compactRows: Boolean(parsed.compactRows),
+      preferredDeviceId:
+        typeof parsed.preferredDeviceId === "string" ? parsed.preferredDeviceId : null,
+      lyricsOpen: Boolean(parsed.lyricsOpen),
+      queueOpen: Boolean(parsed.queueOpen),
+      searchHistory: Array.isArray(parsed.searchHistory)
+        ? parsed.searchHistory.filter((item): item is string => typeof item === "string")
+        : [],
+      recent: Array.isArray(parsed.recent) ? (parsed.recent as Track[]) : [],
+    };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+function persist(state: PersistedSettings) {
+  try {
+    const snapshot: PersistedSettings = {
+      theme: state.theme,
+      accent: state.accent,
+      accentFromArt: state.accentFromArt,
+      compactRows: state.compactRows,
+      preferredDeviceId: state.preferredDeviceId,
+      lyricsOpen: state.lyricsOpen,
+      queueOpen: state.queueOpen,
+      searchHistory: state.searchHistory,
+      recent: state.recent,
+    };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+  } catch {
+    /* sem armazenamento disponível */
+  }
+}
+
+interface SettingsState extends PersistedSettings {
+  setTheme(theme: ThemeMode): void;
+  setAccent(accent: string): void;
+  setAccentFromArt(value: boolean): void;
+  setCompactRows(value: boolean): void;
+  setPreferredDevice(id: string | null): void;
+  toggleLyrics(): void;
+  toggleQueue(): void;
+  closePanels(): void;
+  addSearchHistory(term: string): void;
+  removeSearchHistory(term: string): void;
+  clearSearchHistory(): void;
+  pushRecent(track: Track): void;
+  clearRecent(): void;
+}
+
+export const useSettings = create<SettingsState>((set, get) => {
+  const update = (patch: Partial<PersistedSettings>) => {
+    set(patch);
+    persist({ ...get(), ...patch });
+  };
+
+  return {
+    ...load(),
+
+    setTheme(theme) {
+      update({ theme });
+    },
+
+    setAccent(accent) {
+      update({ accent });
+    },
+
+    setAccentFromArt(value) {
+      update({ accentFromArt: value });
+    },
+
+    setCompactRows(value) {
+      update({ compactRows: value });
+    },
+
+    setPreferredDevice(preferredDeviceId) {
+      update({ preferredDeviceId });
+    },
+
+    toggleLyrics() {
+      const open = !get().lyricsOpen;
+      update({ lyricsOpen: open, queueOpen: false });
+    },
+
+    toggleQueue() {
+      const open = !get().queueOpen;
+      update({ queueOpen: open, lyricsOpen: false });
+    },
+
+    closePanels() {
+      update({ lyricsOpen: false, queueOpen: false });
+    },
+
+    addSearchHistory(term) {
+      const clean = term.trim();
+      if (clean.length < 2) return;
+      const rest = get().searchHistory.filter(
+        (item) => item.toLowerCase() !== clean.toLowerCase(),
+      );
+      update({ searchHistory: [clean, ...rest].slice(0, HISTORY_LIMIT) });
+    },
+
+    removeSearchHistory(term) {
+      update({ searchHistory: get().searchHistory.filter((item) => item !== term) });
+    },
+
+    clearSearchHistory() {
+      update({ searchHistory: [] });
+    },
+
+    pushRecent(track) {
+      const rest = get().recent.filter((item) => item.id !== track.id);
+      update({ recent: [track, ...rest].slice(0, RECENT_LIMIT) });
+    },
+
+    clearRecent() {
+      update({ recent: [] });
+    },
+  };
+});

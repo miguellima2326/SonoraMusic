@@ -1,8 +1,11 @@
-import { usePlayer } from "../store/player";
-import type { Track } from "../types";
+import { useRef, useState } from "react";
 import { formatTime } from "../lib/format";
+import { addToQueue } from "../lib/spotify-player";
+import { usePlayer } from "../store/player";
+import { useSettings } from "../store/settings";
+import type { Track } from "../types";
 import { Cover } from "./Cover";
-import { HeartIcon } from "./Icons";
+import { HeartIcon, PlusIcon } from "./Icons";
 
 const SOURCE_LABEL: Record<Track["source"], string> = {
   audius: "Audius",
@@ -21,9 +24,27 @@ export function TrackList({ tracks, onPlay }: TrackListProps) {
   const playing = usePlayer((state) => state.playing);
   const favorites = usePlayer((state) => state.favorites);
   const toggleFavorite = usePlayer((state) => state.toggleFavorite);
+  const setError = usePlayer((state) => state.setError);
+  const compact = useSettings((state) => state.compactRows);
+
+  const [addedId, setAddedId] = useState<string | null>(null);
+  const timer = useRef<number | null>(null);
+
+  const queue = (track: Track) => {
+    if (!track.uri) return;
+    addToQueue(track.uri)
+      .then(() => {
+        setAddedId(track.id);
+        if (timer.current !== null) window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => setAddedId(null), 1600);
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : "Não consegui adicionar à fila.");
+      });
+  };
 
   return (
-    <div className="rows">
+    <div className={`rows ${compact ? "compact" : ""}`}>
       {tracks.map((track, index) => {
         const isCurrent = track.id === currentId;
         const isFavorite = favorites.some((item) => item.id === track.id);
@@ -56,6 +77,20 @@ export function TrackList({ tracks, onPlay }: TrackListProps) {
 
             <span className="src">{SOURCE_LABEL[track.source]}</span>
             <span className="dur">{live ? "AO VIVO" : formatTime(track.duration)}</span>
+
+            {track.uri && (
+              <button
+                className={`fav ${addedId === track.id ? "added" : ""}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  queue(track);
+                }}
+                aria-label="Adicionar à fila"
+                title={addedId === track.id ? "Adicionado à fila" : "Adicionar à fila"}
+              >
+                <PlusIcon size={16} />
+              </button>
+            )}
 
             <button
               className={`fav ${isFavorite ? "on" : ""}`}

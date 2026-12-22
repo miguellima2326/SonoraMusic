@@ -13,14 +13,17 @@ import {
   type SpotifyPlaylist,
 } from "../lib/spotify-player";
 import { usePlayer } from "../store/player";
+import { useSettings } from "../store/settings";
 import type { Track } from "../types";
 import { Cover } from "./Cover";
+import { LinkIcon } from "./Icons";
 import { Loader, Section } from "./Section";
 import { TrackList } from "./TrackList";
 
 interface SpotifyViewProps {
   onPlay: (tracks: Track[], index: number) => void;
   onOpenPlaylist: (playlist: SpotifyPlaylist) => void;
+  onOpenLink: (text: string) => void;
   onConnectionChange: () => void;
 }
 
@@ -28,9 +31,16 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function SpotifyView({ onPlay, onOpenPlaylist, onConnectionChange }: SpotifyViewProps) {
+export function SpotifyView({
+  onPlay,
+  onOpenPlaylist,
+  onOpenLink,
+  onConnectionChange,
+}: SpotifyViewProps) {
   const [connected, setConnected] = useState(() => isConnected());
   const [clientIdInput, setClientIdInput] = useState("");
+  const [linkInput, setLinkInput] = useState("");
+  const recent = useSettings((state) => state.recent);
   const [connecting, setConnecting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -169,11 +179,39 @@ export function SpotifyView({ onPlay, onOpenPlaylist, onConnectionChange }: Spot
         </div>
       )}
 
+      <form
+        className="link-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const value = linkInput.trim();
+          if (!value) return;
+          onOpenLink(value);
+          setLinkInput("");
+        }}
+      >
+        <LinkIcon size={16} />
+        <input
+          value={linkInput}
+          onChange={(event) => setLinkInput(event.target.value)}
+          placeholder="Cole um link do Spotify (música, álbum ou playlist)…"
+          spellCheck={false}
+        />
+        <button className="ghost" type="submit" disabled={!linkInput.trim()}>
+          Abrir
+        </button>
+      </form>
+
       {loading ? (
         <Loader label="Carregando sua biblioteca do Spotify…" />
       ) : (
         <>
           {error && <div className="error">{error}</div>}
+
+          {recent.length > 0 && (
+            <Section title="Tocadas recentemente" hint={`${recent.length} faixas`}>
+              <TrackList tracks={recent} onPlay={onPlay} />
+            </Section>
+          )}
 
           {liked.length > 0 && (
             <Section title="Suas músicas curtidas" hint={`${liked.length} faixas`}>

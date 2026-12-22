@@ -69,6 +69,28 @@ Os artefatos saem em `src-tauri/target/release/bundle/`:
 | `Espaço` | Tocar / pausar |
 | `Shift` + `→` | Próxima |
 | `Shift` + `←` | Anterior |
+| `→` / `←` | Avançar / voltar 5 s |
+| `Ctrl` + `K` | Focar a busca |
+| `+` / `-` | Volume |
+| `M` | Silenciar |
+| `L` | Letras (painel lateral) |
+| `Q` | Fila (painel lateral) |
+| `Esc` | Fechar painéis |
+
+## Configurações e recursos (inspirados no Spotifast)
+
+- **Configurações**: tema claro/escuro/sistema, cor de destaque (presets ou personalizada),
+  tingir a interface com a capa da música, listas compactas, dispositivo preferido do
+  Spotify Connect, dados locais e lista de atalhos.
+- **Letras sincronizadas** via [LRCLIB](https://lrclib.net) em painel lateral, com destaque
+  da linha atual e clique para pular para o trecho.
+- **Fila** (`/me/player/queue`) em painel lateral, com botão "+" nas faixas para adicionar à
+  fila.
+- **Seletor de dispositivo** Spotify Connect no player.
+- **Busca** em músicas, álbuns e playlists, com histórico de buscas recentes.
+- **Biblioteca**: top do mês, tocadas recentemente, curtidas, playlists e abertura de links
+  do Spotify (`open.spotify.com/...` ou `spotify:...`).
+- Preferências, histórico e favoritas ficam no `localStorage`; não há backend.
 
 ## Arquitetura
 

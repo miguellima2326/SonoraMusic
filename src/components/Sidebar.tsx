@@ -1,4 +1,4 @@
-import { HeartIcon, MusicIcon, SpotifyIcon } from "./Icons";
+import { HeartIcon, GearIcon, MusicIcon, SpotifyIcon } from "./Icons";
 import type { ViewKind } from "../App";
 
 interface SidebarProps {
@@ -38,12 +38,18 @@ export function Sidebar({ view, onNavigate, favoriteCount }: SidebarProps) {
           <HeartIcon size={18} filled /> Favoritas
           {favoriteCount > 0 && <span className="count">{favoriteCount}</span>}
         </button>
+        <button
+          className={view === "settings" ? "active" : ""}
+          onClick={() => onNavigate("settings")}
+        >
+          <GearIcon size={18} /> Configurações
+        </button>
       </nav>
 
       <div className="sidebar-foot">
         Catálogo oficial do Spotify.
         <br />
-        Sem anúncios extras.
+        Letras via LRCLIB. Sem anúncios extras.
       </div>
     </aside>
   );

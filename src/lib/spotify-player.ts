@@ -1,3 +1,4 @@
+import { useSettings } from "../store/settings";
 import type { Track } from "../types";
 import { spotifyError, spotifyFetch, spotifyJson } from "./spotify-auth";
 
@@ -9,6 +10,16 @@ interface ApiTrack {
   artists: { name: string }[];
   album?: { images?: { url: string }[] };
   external_urls?: { spotify?: string };
+}
+
+interface ApiAlbum {
+  id: string;
+  name: string;
+  artists?: { name: string }[];
+  images?: { url: string }[];
+  release_date?: string;
+  total_tracks?: number;
+  tracks?: { items?: ApiTrack[] };
 }
 
 interface ApiPlaylist {
@@ -27,6 +38,14 @@ export interface SpotifyPlaylist {
   count: number;
 }
 
+export interface SpotifyAlbum {
+  id: string;
+  title: string;
+  artist: string;
+  artwork?: string;
+  year?: string;
+}
+
 export interface SpotifyDevice {
   id: string | null;
   name: string;
@@ -41,20 +60,47 @@ export interface PlaybackState {
   shuffle_state?: boolean;
   repeat_state?: string;
   item?: { uri: string; duration_ms?: number } | null;
+  device?: SpotifyDevice;
 }
 
-function toTrack(track: ApiTrack): Track {
+export interface SearchAllResult {
+  tracks: Track[];
+  albums: SpotifyAlbum[];
+  playlists: SpotifyPlaylist[];
+}
+
+function toTrack(track: ApiTrack, artworkOverride?: string): Track {
   const images = track.album?.images ?? [];
   return {
     id: `spotify:${track.id}`,
     title: track.name,
-    artist: track.artists.map((artist) => artist.name).join(", ") || "Spotify",
-    artwork: images[0]?.url ?? images[1]?.url,
+    artist: track.artists?.map((artist) => artist.name).join(", ") || "Spotify",
+    artwork: artworkOverride ?? images[0]?.url ?? images[1]?.url,
     duration: Math.round(track.duration_ms / 1000),
     streamUrl: "",
     source: "spotify",
     uri: track.uri,
     permalink: track.external_urls?.spotify,
+  };
+}
+
+function toAlbum(album: ApiAlbum): SpotifyAlbum {
+  return {
+    id: album.id,
+    title: album.name,
+    artist: album.artists?.map((artist) => artist.name).join(", ") || "Spotify",
+    artwork: album.images?.[0]?.url,
+    year: album.release_date?.slice(0, 4),
+  };
+}
+
+function toPlaylist(playlist: ApiPlaylist): SpotifyPlaylist {
+  return {
+    id: playlist.id,
+    title: playlist.name,
+    owner: playlist.owner?.display_name ?? "Spotify",
+    artwork: playlist.images?.[0]?.url,
+    count: playlist.tracks?.total ?? 0,
   };
 }
 
@@ -65,20 +111,58 @@ async function command(path: string, method: "PUT" | "POST" = "PUT"): Promise<vo
 
 /* ---------- catálogo e biblioteca ---------- */
 
-export async function searchSpotifyTracks(query: string, limit = 25): Promise<Track[]> {
+export async function searchSpotifyTracks(query: string, limit = 30): Promise<Track[]> {
   const json = await spotifyJson<{ tracks?: { items?: (ApiTrack | null)[] } }>(
     `/search?q=${encodeURIComponent(query)}&type=track&limit=${limit}`,
   );
   return (json?.tracks?.items ?? [])
     .filter((item): item is ApiTrack => Boolean(item))
-    .map(toTrack);
+    .map((item) => toTrack(item));
+}
+
+export async function searchAll(query: string): Promise<SearchAllResult> {
+  const json = await spotifyJson<{
+    tracks?: { items?: (ApiTrack | null)[] };
+    albums?: { items?: (ApiAlbum | null)[] };
+    playlists?: { items?: (ApiPlaylist | null)[] };
+  }>(`/search?q=${encodeURIComponent(query)}&type=track,album,playlist&limit=24`);
+
+  return {
+    tracks: (json?.tracks?.items ?? [])
+      .filter((item): item is ApiTrack => Boolean(item))
+      .map((item) => toTrack(item)),
+    albums: (json?.albums?.items ?? [])
+      .filter((item): item is ApiAlbum => Boolean(item))
+      .map(toAlbum),
+    playlists: (json?.playlists?.items ?? [])
+      .filter((item): item is ApiPlaylist => Boolean(item))
+      .map(toPlaylist),
+  };
+}
+
+export async function getTrack(id: string): Promise<Track> {
+  const json = await spotifyJson<ApiTrack>(`/tracks/${encodeURIComponent(id)}`);
+  if (!json) throw new Error("Faixa não encontrada no Spotify.");
+  return toTrack(json);
+}
+
+export async function getAlbum(
+  id: string,
+): Promise<{ album: SpotifyAlbum; tracks: Track[] }> {
+  const json = await spotifyJson<ApiAlbum>(`/albums/${encodeURIComponent(id)}`);
+  if (!json) throw new Error("Álbum não encontrado no Spotify.");
+  const album = toAlbum(json);
+  const tracks = (json.tracks?.items ?? [])
+    .filter((item): item is ApiTrack => Boolean(item))
+    .map((item) => toTrack(item, album.artwork));
+  return { album, tracks };
 }
 
 export async function topTracks(limit = 30): Promise<Track[]> {
   const json = await spotifyJson<{ items?: ApiTrack[] }>(
     `/me/top/tracks?limit=${limit}&time_range=short_term`,
   );
-  return (json?.items ?? []).map(toTrack);
+  return (json?.items ?? []).map((item) => toTrack(item));
 }
 
 export async function likedTracks(limit = 50): Promise<Track[]> {
@@ -88,20 +172,20 @@ export async function likedTracks(limit = 50): Promise<Track[]> {
   return (json?.items ?? [])
     .map((item) => item.track)
     .filter((track): track is ApiTrack => Boolean(track))
-    .map(toTrack);
+    .map((track) => toTrack(track));
 }
 
 export async function playlists(): Promise<SpotifyPlaylist[]> {
   const json = await spotifyJson<{ items?: (ApiPlaylist | null)[] }>("/me/playlists?limit=30");
   return (json?.items ?? [])
     .filter((item): item is ApiPlaylist => Boolean(item))
-    .map((item) => ({
-      id: item.id,
-      title: item.name,
-      owner: item.owner?.display_name ?? "Spotify",
-      artwork: item.images?.[0]?.url,
-      count: item.tracks?.total ?? 0,
-    }));
+    .map(toPlaylist);
+}
+
+export async function getPlaylist(id: string): Promise<SpotifyPlaylist> {
+  const json = await spotifyJson<ApiPlaylist>(`/playlists/${encodeURIComponent(id)}`);
+  if (!json) throw new Error("Playlist não encontrada no Spotify.");
+  return toPlaylist(json);
 }
 
 export async function playlistTracks(id: string): Promise<Track[]> {
@@ -111,7 +195,27 @@ export async function playlistTracks(id: string): Promise<Track[]> {
   return (json?.items ?? [])
     .map((item) => item.track)
     .filter((track): track is ApiTrack => Boolean(track))
-    .map(toTrack);
+    .map((track) => toTrack(track));
+}
+
+/* ---------- fila ---------- */
+
+export async function getQueue(): Promise<{ current?: Track; next: Track[] }> {
+  const json = await spotifyJson<{
+    currently_playing?: ApiTrack | null;
+    queue?: (ApiTrack | null)[];
+  }>("/me/player/queue");
+
+  return {
+    current: json?.currently_playing ? toTrack(json.currently_playing) : undefined,
+    next: (json?.queue ?? [])
+      .filter((item): item is ApiTrack => Boolean(item))
+      .map((item) => toTrack(item)),
+  };
+}
+
+export async function addToQueue(uri: string): Promise<void> {
+  await command(`/me/player/queue?uri=${encodeURIComponent(uri)}`, "POST");
 }
 
 /* ---------- controle de reprodução (Spotify Connect) ---------- */
@@ -132,11 +236,23 @@ export async function pickDevice(): Promise<SpotifyDevice & { id: string }> {
     );
   }
 
+  const preferredId = useSettings.getState().preferredDeviceId;
+  const preferred = preferredId ? devices.find((device) => device.id === preferredId) : undefined;
+
   return (
+    preferred ??
     devices.find((device) => device.is_active) ??
     devices.find((device) => device.type === "Computer") ??
     devices[0]
   );
+}
+
+export async function transferPlayback(deviceId: string): Promise<void> {
+  const res = await spotifyFetch("/me/player", {
+    method: "PUT",
+    body: JSON.stringify({ device_ids: [deviceId] }),
+  });
+  if (!res.ok && res.status !== 204) throw new Error(await spotifyError(res));
 }
 
 export async function playUris(uris: string[], index: number): Promise<void> {
