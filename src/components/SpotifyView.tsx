@@ -9,13 +9,11 @@ import {
   getDevices,
   likedTracks,
   playlists,
-  topTracks,
   type SpotifyDevice,
   type SpotifyPlaylist,
 } from "../lib/spotify-player";
 import { usePlayer } from "../store/player";
 import type { Track } from "../types";
-import { CardGrid } from "./CardGrid";
 import { Cover } from "./Cover";
 import { Loader, Section } from "./Section";
 import { TrackList } from "./TrackList";
@@ -37,7 +35,6 @@ export function SpotifyView({ onPlay, onOpenPlaylist, onConnectionChange }: Spot
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [liked, setLiked] = useState<Track[]>([]);
-  const [top, setTop] = useState<Track[]>([]);
   const [lists, setLists] = useState<SpotifyPlaylist[]>([]);
   const [devices, setDevices] = useState<SpotifyDevice[]>([]);
 
@@ -45,19 +42,17 @@ export function SpotifyView({ onPlay, onOpenPlaylist, onConnectionChange }: Spot
     setLoading(true);
     setError(null);
 
-    const [likedResult, topResult, listsResult, devicesResult] = await Promise.allSettled([
+    const [likedResult, listsResult, devicesResult] = await Promise.allSettled([
       likedTracks(50),
-      topTracks(30),
       playlists(),
       getDevices(),
     ]);
 
     if (likedResult.status === "fulfilled") setLiked(likedResult.value);
-    if (topResult.status === "fulfilled") setTop(topResult.value);
     if (listsResult.status === "fulfilled") setLists(listsResult.value);
     if (devicesResult.status === "fulfilled") setDevices(devicesResult.value);
 
-    const firstFailure = [likedResult, topResult, listsResult, devicesResult].find(
+    const firstFailure = [likedResult, listsResult, devicesResult].find(
       (result): result is PromiseRejectedResult => result.status === "rejected",
     );
     if (firstFailure) setError(messageOf(firstFailure.reason));
@@ -94,7 +89,6 @@ export function SpotifyView({ onPlay, onOpenPlaylist, onConnectionChange }: Spot
     logout();
     setConnected(false);
     setLiked([]);
-    setTop([]);
     setLists([]);
     setDevices([]);
     if (usePlayer.getState().current()?.source === "spotify") {
@@ -181,12 +175,6 @@ export function SpotifyView({ onPlay, onOpenPlaylist, onConnectionChange }: Spot
         <>
           {error && <div className="error">{error}</div>}
 
-          {top.length > 0 && (
-            <Section title="Seu top do mês" hint="Spotify">
-              <CardGrid tracks={top} onPlay={onPlay} />
-            </Section>
-          )}
-
           {liked.length > 0 && (
             <Section title="Suas músicas curtidas" hint={`${liked.length} faixas`}>
               <TrackList tracks={liked} onPlay={onPlay} />
@@ -213,7 +201,7 @@ export function SpotifyView({ onPlay, onOpenPlaylist, onConnectionChange }: Spot
             </Section>
           )}
 
-          {top.length === 0 && liked.length === 0 && lists.length === 0 && !error && (
+          {liked.length === 0 && lists.length === 0 && !error && (
             <div className="empty">Sua biblioteca do Spotify está vazia.</div>
           )}
         </>

@@ -20,12 +20,4 @@ export interface Album {
   title: string;
   artist: string;
   artwork?: string;
-  year?: string;
-}
-
-export interface SearchResult {
-  tracks: Track[];
-  stations: Track[];
-  albums: Album[];
-  spotify: Track[];
 }

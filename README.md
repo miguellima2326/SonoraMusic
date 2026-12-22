@@ -2,16 +2,11 @@
 
 Player de música para desktop (Windows e Linux) feito com **Tauri 2 + React + TypeScript**.
 
-Toca streaming de três fontes abertas, sem login, sem anúncio e sem baixar arquivos:
+Feito para rodar o **Spotify Premium** com a **API oficial** ([developer.spotify.com](https://developer.spotify.com)),
+sem anúncios extras e sem baixar arquivos: busca no catálogo completo, top do mês, músicas
+curtidas, playlists e controles de reprodução.
 
-| Fonte | O que oferece | Precisa de chave? |
-| --- | --- | --- |
-| [Audius](https://audius.co) | Milhões de faixas de artistas independentes | Não |
-| [Internet Archive](https://archive.org) | Domínio público, netlabels, shows ao vivo | Não |
-| [Radio Browser](https://www.radio-browser.info) | ~50 mil rádios web do mundo | Não |
-| [Spotify](https://developer.spotify.com) | Catálogo completo, curtidas, playlists, top | Client ID + Premium |
-
-## Spotify Premium (opcional)
+## Spotify Premium (obrigatório)
 
 O Sonora fala com a **API oficial do Spotify** e controla a reprodução via **Spotify
 Connect**: o áudio toca no Spotify que estiver aberto (player web no navegador ou app
@@ -23,7 +18,7 @@ Para ativar:
 1. Crie um app em <https://developer.spotify.com/dashboard> (nome livre).
 2. Em **Redirect URI**, adicione exatamente `http://127.0.0.1:8888/callback`.
 3. Marque **Web API** e salve.
-4. No Sonora, aba **Spotify**, cole o **Client ID** e clique em **Conectar com Spotify**.
+4. No Sonora, cole o **Client ID** e clique em **Conectar com Spotify**.
 5. Mantenha o Spotify aberto em algum dispositivo (aba do player web já serve) para o
    Sonora poder iniciar a reprodução.
 

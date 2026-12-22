@@ -1,4 +1,4 @@
-import { CompassIcon, HeartIcon, RadioIcon, SpotifyIcon } from "./Icons";
+import { HeartIcon, MusicIcon, SpotifyIcon } from "./Icons";
 import type { ViewKind } from "../App";
 
 interface SidebarProps {
@@ -20,19 +20,16 @@ export function Sidebar({ view, onNavigate, favoriteCount }: SidebarProps) {
         </div>
         <div>
           <h1>Sonora</h1>
-          <span>música livre</span>
+          <span>seu Spotify, do seu jeito</span>
         </div>
       </div>
 
       <nav className="nav">
         <button className={view === "home" ? "active" : ""} onClick={() => onNavigate("home")}>
-          <CompassIcon size={18} /> Descobrir
+          <MusicIcon size={18} /> Top
         </button>
         <button className={view === "spotify" ? "active" : ""} onClick={() => onNavigate("spotify")}>
-          <SpotifyIcon size={18} /> Spotify
-        </button>
-        <button className={view === "radio" ? "active" : ""} onClick={() => onNavigate("radio")}>
-          <RadioIcon size={18} /> Rádios
+          <SpotifyIcon size={18} /> Biblioteca
         </button>
         <button
           className={view === "favorites" ? "active" : ""}
@@ -44,9 +41,9 @@ export function Sidebar({ view, onNavigate, favoriteCount }: SidebarProps) {
       </nav>
 
       <div className="sidebar-foot">
-        Audius, Internet Archive, Radio Browser e Spotify.
+        Catálogo oficial do Spotify.
         <br />
-        Sem anúncios. Sem login.
+        Sem anúncios extras.
       </div>
     </aside>
   );
