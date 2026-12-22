@@ -6,6 +6,7 @@ import {
   addToQueue,
   createPlaylist,
   editablePlaylists,
+  startRadio,
   type SpotifyPlaylist,
 } from "../lib/spotify-player";
 import { useCoverViewer } from "../store/cover";
@@ -114,6 +115,26 @@ export function TrackMenu({ track, x, y, onClose, onArtist, onAlbum, onRemove }:
   }
   if (track.uri?.startsWith("spotify:track:")) {
     items.push({ label: "Adicionar à playlist…", run: () => setStep("playlists") });
+  }
+  if (track.uri) {
+    items.push({
+      label: "Iniciar rádio da música",
+      run: () => {
+        startRadio(track.uri!)
+          .then(() => setNotice(`Rádio de ${track.title}`))
+          .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+      },
+    });
+  }
+  if (track.artistId) {
+    items.push({
+      label: "Iniciar rádio do artista",
+      run: () => {
+        startRadio(`spotify:artist:${track.artistId}`)
+          .then(() => setNotice(`Rádio de ${track.artistName ?? track.artist}`))
+          .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+      },
+    });
   }
   if (onRemove) {
     items.push({ label: "Remover desta playlist", run: () => onRemove(track) });

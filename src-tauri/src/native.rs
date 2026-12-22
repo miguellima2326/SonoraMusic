@@ -84,6 +84,7 @@ pub async fn start_native_player(
         .ok_or_else(|| "Backend de áudio do player interno não encontrado.".to_string())?;
     let mixer_builder = mixer::find(None)
         .ok_or_else(|| "Mixer de áudio do player interno não encontrado.".to_string())?;
+    let sink_builder = crate::eq::wrap(sink_builder);
     let mixer = mixer_builder(MixerConfig::default())
         .map_err(|e| format!("Não consegui abrir o mixer de áudio: {e}"))?;
 
@@ -173,6 +174,48 @@ pub fn native_play(
     spirc
         .load(LoadRequest::from_tracks(uris, options))
         .map_err(|e| format!("O player interno não conseguiu tocar: {e}"))
+}
+
+/// Equalizador: liga/desliga, pré-amp e as 10 bandas (em dB, de -12 a +12).
+#[tauri::command]
+pub fn set_equalizer(on: bool, preamp: f64, bands: Vec<f64>) {
+    crate::eq::set(on, preamp, &bands);
+}
+
+/// Rádio: toca uma "estação" criada a partir de uma música, artista ou álbum
+/// (o mesmo recurso "iniciar rádio" do Spotify). Só no player interno.
+#[tauri::command]
+pub fn native_radio(state: State<'_, NativeState>, seed: String) -> Result<(), String> {
+    let mut parts = seed.split(':');
+    let (Some("spotify"), Some(kind), Some(id)) = (parts.next(), parts.next(), parts.next())
+    else {
+        return Err("Não entendi o endereço (URI) do Spotify.".to_string());
+    };
+    if !matches!(kind, "track" | "artist" | "album" | "playlist") {
+        return Err("Só dá para iniciar rádio de música, artista, álbum ou playlist.".to_string());
+    }
+    let guard = state
+        .current
+        .lock()
+        .map_err(|_| "Estado do player interno indisponível.".to_string())?;
+    let (_, spirc) = guard
+        .as_ref()
+        .ok_or_else(|| "O player interno não está ligado.".to_string())?;
+    spirc
+        .activate()
+        .map_err(|e| format!("Não consegui ativar o player interno: {e}"))?;
+    let options = LoadRequestOptions {
+        start_playing: true,
+        seek_to: 0,
+        context_options: None,
+        playing_track: None,
+    };
+    spirc
+        .load(LoadRequest::from_context_uri(
+            format!("spotify:station:{kind}:{id}"),
+            options,
+        ))
+        .map_err(|e| format!("O player interno não conseguiu abrir a rádio: {e}"))
 }
 
 #[derive(serde::Serialize)]

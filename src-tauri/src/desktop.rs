@@ -243,6 +243,10 @@ fn cli_command(argv: &[String]) -> Option<String> {
     match verb {
         "play" | "pause" | "play-pause" | "toggle" | "next" | "prev" | "previous" | "mute"
         | "like" | "shuffle" | "repeat" => Some(verb.to_string()),
+        "radio" => Some(match args.next() {
+            Some(uri) if uri.starts_with("spotify:") => format!("radio:{uri}"),
+            _ => "radio".to_string(),
+        }),
         "volume" => args
             .next()
             .and_then(|v| v.parse::<u8>().ok())

@@ -106,6 +106,7 @@ Com o Sonora aberto, outro comando controla ele (não abre uma segunda janela):
 sonora play-pause     # também: play, pause, next, prev
 sonora volume 40      # volume-up [N], volume-down [N], mute
 sonora like           # curtir / descurtir; também: shuffle, repeat
+sonora radio          # rádio da música que está tocando (ou: sonora radio spotify:track:ID)
 ```
 
 ## Configurações e recursos (inspirados no Spotifast)

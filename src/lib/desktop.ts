@@ -1,16 +1,26 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { usePlayer } from "../store/player";
+import { applyEq, loadEq } from "./equalizer";
+import { startRadio } from "./spotify-player";
 import { useSettings } from "../store/settings";
 
 function onCommand(command: string) {
   const player = usePlayer.getState();
+  if (command.startsWith("radio:")) {
+    startRadio(command.slice(6)).catch((err: unknown) => player.setError(String(err)));
+    return;
+  }
   const [verb, value] = command.split(":");
   const amount = Number(value);
   if (verb === "volume") player.setVolume(amount / 100);
   else if (verb === "volume-up") player.setVolume(player.volume + amount / 100);
   else if (verb === "volume-down") player.setVolume(player.volume - amount / 100);
   else if (verb === "mute") player.toggleMute();
+  else if (verb === "radio") {
+    const uri = player.current()?.uri;
+    if (uri) startRadio(uri).catch((err: unknown) => player.setError(String(err)));
+  }
   else if (verb === "shuffle") player.toggleShuffle();
   else if (verb === "repeat") player.cycleRepeat();
   else if (verb === "like") {
@@ -30,6 +40,7 @@ function onKey(key: string) {
 
 /** Liga a bandeja e as teclas de mídia ao player. */
 export function startDesktopIntegration() {
+  applyEq(loadEq());
   if (!("__TAURI_INTERNALS__" in window)) return;
 
   void listen<string>("media-key", (event) => onKey(event.payload));

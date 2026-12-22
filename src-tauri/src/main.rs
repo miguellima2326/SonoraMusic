@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 mod api;
 mod desktop;
+mod eq;
 mod native;
 
 fn url_decode(input: &str) -> String {
@@ -430,6 +431,8 @@ fn main() {
             native::stop_native_player,
             native::native_play,
             native::list_audio_outputs,
+            native::set_equalizer,
+            native::native_radio,
             desktop::set_close_to_tray,
             desktop::media_update,
             desktop::set_keep_awake,
