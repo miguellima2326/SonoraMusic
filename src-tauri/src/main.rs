@@ -431,6 +431,9 @@ fn main() {
             native::native_play,
             desktop::set_close_to_tray,
             desktop::media_update,
+            desktop::set_keep_awake,
+            desktop::autostart_enabled,
+            desktop::autostart_set,
             api::spotify_api
         ])
         .build(tauri::generate_context!())

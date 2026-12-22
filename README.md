@@ -82,9 +82,13 @@ Os artefatos saem em `src-tauri/target/release/bundle/`:
 | Tecla | Ação |
 | --- | --- |
 | `Espaço` | Tocar / pausar |
-| `Shift` + `→` | Próxima |
-| `Shift` + `←` | Anterior |
+| `Ctrl` + `→` | Próxima |
+| `Ctrl` + `←` | Anterior |
 | `→` / `←` | Avançar / voltar 5 s |
+| `Shift` + `→` / `←` | Avançar / voltar 10 s |
+| `Ctrl` + `↑` / `↓` | Volume |
+| `B` | Curtir / descurtir |
+| `S` / `R` | Aleatório / repetir |
 | `Ctrl` + `K` | Focar a busca |
 | `+` / `-` | Volume |
 | `M` | Silenciar |

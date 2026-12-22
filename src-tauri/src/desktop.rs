@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, State, Window, WindowEvent};
 pub struct DesktopState {
     close_to_tray: AtomicBool,
     has_tray: AtomicBool,
+    awake: std::sync::Mutex<Option<keepawake::KeepAwake>>,
     #[cfg(target_os = "linux")]
     media: std::sync::Mutex<Option<Media>>,
 }
@@ -40,6 +41,15 @@ pub fn setup(app: &AppHandle) {
             .has_tray
             .store(true, Ordering::Relaxed),
         Err(err) => eprintln!("Sem ícone na bandeja: {err}"),
+    }
+
+    // Aberto pelo "iniciar com o computador" em modo bandeja: esconde a janela.
+    if std::env::args().any(|arg| arg == "--minimizado")
+        && app.state::<DesktopState>().has_tray.load(Ordering::Relaxed)
+    {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.hide();
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -164,4 +174,55 @@ pub fn media_update(
     }
     #[cfg(not(target_os = "linux"))]
     let _ = (title, artist, artwork, duration, position, playing, state);
+}
+
+/// Liga/desliga o bloqueio de suspensão do computador (enquanto toca música).
+#[tauri::command]
+pub fn set_keep_awake(enabled: bool, state: State<DesktopState>) -> Result<(), String> {
+    let mut guard = state.awake.lock().map_err(|_| "Estado indisponível.".to_string())?;
+    if !enabled {
+        *guard = None;
+        return Ok(());
+    }
+    if guard.is_none() {
+        let awake = keepawake::Builder::default()
+            .idle(true)
+            .sleep(true)
+            .reason("Tocando música")
+            .app_name("Sonora")
+            .app_reverse_domain("app.sonora.desktop")
+            .create()
+            .map_err(|e| e.to_string())?;
+        *guard = Some(awake);
+    }
+    Ok(())
+}
+
+fn launcher(hidden: bool) -> Result<auto_launch::AutoLaunch, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let path = exe.to_str().ok_or("Caminho do app inválido.")?;
+    let mut builder = auto_launch::AutoLaunchBuilder::new();
+    builder.set_app_name("Sonora").set_app_path(path);
+    if hidden {
+        builder.set_args(&["--minimizado"]);
+    }
+    builder.build().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn autostart_enabled() -> bool {
+    launcher(false)
+        .and_then(|l| l.is_enabled().map_err(|e| e.to_string()))
+        .unwrap_or(false)
+}
+
+/// Liga ou desliga "iniciar com o computador" (`hidden`: abrir direto na bandeja).
+#[tauri::command]
+pub fn autostart_set(enabled: bool, hidden: bool) -> Result<(), String> {
+    let launcher = launcher(hidden)?;
+    if enabled {
+        launcher.enable().map_err(|e| e.to_string())
+    } else {
+        launcher.disable().map_err(|e| e.to_string())
+    }
 }
