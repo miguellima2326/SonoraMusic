@@ -34,7 +34,7 @@ Para ativar a API oficial:
    mantenha o Spotify aberto em algum dispositivo (aba do player web já serve).
 
 Escopos usados: `user-read-playback-state`, `user-modify-playback-state`,
-`user-read-currently-playing`, `user-read-private`, `user-library-read`,
+`user-read-currently-playing`, `user-read-private`, `user-library-read`, `user-library-modify`,
 `playlist-read-private`, `user-top-read`. Os tokens ficam só no `localStorage` do app;
 não há backend.
 
@@ -117,6 +117,9 @@ Os artefatos saem em `src-tauri/target/release/bundle/`:
   (`pw-cat`) ou PulseAudio (`parec`) e calcula as bandas com FFT no Rust — não funciona
   quando o som sai só em outro aparelho (celular, por exemplo).
 - **Artistas**: a busca também traz artistas, com página de mais ouvidas e álbuns/singles.
+- **Curtir** (coração) salva nas curtidas da sua conta do Spotify.
+- **Bandeja**: fechar a janela mantém a música; o menu do ícone controla e encerra o app.
+- **Teclas de mídia** e controles do sistema (MPRIS, só Linux).
 - Preferências, histórico e favoritas ficam no `localStorage`; não há backend.
 
 ## Arquitetura

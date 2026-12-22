@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatTime } from "../lib/format";
 import { isConnected } from "../lib/spotify-auth";
 import { getDevices, transferPlayback, type SpotifyDevice } from "../lib/spotify-player";
-import { usePlayer } from "../store/player";
+import { isLiked, usePlayer } from "../store/player";
 import { useSettings } from "../store/settings";
 import { Cover } from "./Cover";
+import { PlayerSpectrum } from "./PlayerSpectrum";
 import {
   DeviceIcon,
   ExpandIcon,
@@ -34,6 +35,8 @@ export function PlayerBar() {
   const repeat = usePlayer((state) => state.repeat);
   const buffering = usePlayer((state) => state.buffering);
   const favorites = usePlayer((state) => state.favorites);
+  const liked = usePlayer((state) => state.liked);
+  const loadLiked = usePlayer((state) => state.loadLiked);
 
   const toggle = usePlayer((state) => state.toggle);
   const next = usePlayer((state) => state.next);
@@ -102,7 +105,10 @@ export function PlayerBar() {
 
   const track = index >= 0 ? queue[index] : undefined;
   const live = track ? track.duration === undefined : false;
-  const isFavorite = track ? favorites.some((item) => item.id === track.id) : false;
+  const isFavorite = track ? isLiked({ favorites, liked }, track) : false;
+  useEffect(() => {
+    if (track) loadLiked([track]);
+  }, [track, loadLiked]);
   const max = live ? 0 : duration || track?.duration || 0;
 
   const activeDevice = devices.find((device) => device.is_active && device.id);
@@ -110,6 +116,7 @@ export function PlayerBar() {
 
   return (
     <footer className="player">
+      <PlayerSpectrum />
       <div className="now">
         {track ? (
           <>

@@ -17,6 +17,8 @@ export function QueuePanel() {
   const playing = usePlayer((state) => state.playing);
   const currentId = usePlayer((state) => state.current()?.id);
 
+  const [tab, setTab] = useState<"queue" | "recent">("queue");
+  const recent = useSettings((state) => state.recent);
   const [current, setCurrent] = useState<Track | undefined>();
   const [next, setNext] = useState<Track[]>([]);
   const [loading, setLoading] = useState(true);
@@ -59,9 +61,13 @@ export function QueuePanel() {
   return (
     <aside className="panel">
       <div className="panel-head">
-        <div>
-          <strong>Fila</strong>
-          <span>A seguir</span>
+        <div className="panel-tabs">
+          <button className={`chip ${tab === "queue" ? "active" : ""}`} onClick={() => setTab("queue")}>
+            Fila
+          </button>
+          <button className={`chip ${tab === "recent" ? "active" : ""}`} onClick={() => setTab("recent")}>
+            Recentes
+          </button>
         </div>
         <button className="icon-btn" onClick={toggleQueue} aria-label="Fechar fila">
           <CloseIcon size={17} />
@@ -69,7 +75,29 @@ export function QueuePanel() {
       </div>
 
       <div className="panel-body">
-        {!connected ? (
+        {tab === "recent" ? (
+          recent.length === 0 ? (
+            <div className="panel-empty">Nada tocado ainda.</div>
+          ) : (
+            recent.map((track, index) => (
+              <button
+                key={`${track.id}-${index}`}
+                className="q-row"
+                onClick={() => usePlayer.getState().playQueue(recent, index)}
+                title="Tocar de novo"
+              >
+                <Cover src={track.artwork} alt={track.title} iconSize={16} />
+                <div className="q-meta">
+                  <strong>{track.title}</strong>
+                  <span>{track.artist}</span>
+                </div>
+                {track.duration !== undefined && (
+                  <span className="q-dur">{formatTime(track.duration)}</span>
+                )}
+              </button>
+            ))
+          )
+        ) : !connected ? (
           <div className="panel-empty">Conecte o Spotify para ver a fila.</div>
         ) : loading ? (
           <div className="panel-empty">

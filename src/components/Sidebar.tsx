@@ -1,13 +1,31 @@
 import { HeartIcon, GearIcon, MusicIcon, SpotifyIcon } from "./Icons";
 import type { ViewKind } from "../App";
+import { useState } from "react";
+import type { SpotifyAlbum, SpotifyPlaylist } from "../lib/spotify-player";
+import { Cover } from "./Cover";
 
 interface SidebarProps {
   view: ViewKind;
   onNavigate: (view: ViewKind) => void;
   favoriteCount: number;
+  library: SpotifyPlaylist[];
+  activeId?: string;
+  onOpenPlaylist: (playlist: SpotifyPlaylist) => void;
+  albums: SpotifyAlbum[];
+  onOpenAlbum: (album: SpotifyAlbum) => void;
 }
 
-export function Sidebar({ view, onNavigate, favoriteCount }: SidebarProps) {
+export function Sidebar({
+  view,
+  onNavigate,
+  favoriteCount,
+  library,
+  activeId,
+  onOpenPlaylist,
+  albums,
+  onOpenAlbum,
+}: SidebarProps) {
+  const [tab, setTab] = useState<"playlists" | "albums">("playlists");
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -46,11 +64,56 @@ export function Sidebar({ view, onNavigate, favoriteCount }: SidebarProps) {
         </button>
       </nav>
 
-      <div className="sidebar-foot">
-        Catálogo oficial do Spotify.
-        <br />
-        Letras via LRCLIB. Sem anúncios extras.
-      </div>
+      {(library.length > 0 || albums.length > 0) && (
+        <div className="lib">
+          <h3>Sua biblioteca</h3>
+          <div className="chips">
+            <button
+              className={`chip ${tab === "playlists" ? "active" : ""}`}
+              onClick={() => setTab("playlists")}
+            >
+              Playlists
+            </button>
+            <button
+              className={`chip ${tab === "albums" ? "active" : ""}`}
+              onClick={() => setTab("albums")}
+            >
+              Álbuns
+            </button>
+          </div>
+          <div className="lib-list">
+            {tab === "playlists"
+              ? library.map((item) => (
+                  <button
+                    key={item.id}
+                    className={`lib-item ${activeId === item.id ? "active" : ""}`}
+                    onClick={() => onOpenPlaylist(item)}
+                    title={item.title}
+                  >
+                    <Cover src={item.artwork} alt={item.title} iconSize={16} />
+                    <span>
+                      <strong>{item.title}</strong>
+                      <small>Playlist • {item.owner}</small>
+                    </span>
+                  </button>
+                ))
+              : albums.map((item) => (
+                  <button
+                    key={item.id}
+                    className={`lib-item ${activeId === item.id ? "active" : ""}`}
+                    onClick={() => onOpenAlbum(item)}
+                    title={item.title}
+                  >
+                    <Cover src={item.artwork} alt={item.title} iconSize={16} />
+                    <span>
+                      <strong>{item.title}</strong>
+                      <small>Álbum • {item.artist}</small>
+                    </span>
+                  </button>
+                ))}
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

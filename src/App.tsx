@@ -1,8 +1,15 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { CardGrid } from "./components/CardGrid";
 import { Cover } from "./components/Cover";
-import { CloseIcon, PlayIcon, SearchIcon, ShuffleIcon } from "./components/Icons";
+import {
+  BackIcon,
+  CloseIcon,
+  ForwardIcon,
+  PlayIcon,
+  SearchIcon,
+  ShuffleIcon,
+} from "./components/Icons";
 import { LyricsPanel } from "./components/LyricsPanel";
 import { NowPlaying } from "./components/NowPlaying";
 import { PlayerBar } from "./components/PlayerBar";
@@ -23,6 +30,8 @@ import {
   getPlaylist,
   getTrack,
   playlistTracks,
+  playlists as fetchPlaylists,
+  savedAlbums,
   searchAll,
   topTracks,
   type SearchAllResult,
@@ -82,14 +91,60 @@ interface ArtistViewState {
   loading: boolean;
 }
 
+function greeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 5) return "Boa madrugada";
+  if (hour < 12) return "Bom dia";
+  if (hour < 18) return "Boa tarde";
+  return "Boa noite";
+}
+
 export default function App() {
   const [view, setView] = useState<ViewKind>("home");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchAllResult>(EMPTY_RESULTS);
   const [searching, setSearching] = useState(false);
+  // Termo ao qual "results" se refere; só então dá para dizer que não há nada.
+  const [searched, setSearched] = useState<{ term: string; failure: string | null }>({
+    term: "",
+    failure: null,
+  });
   const [searchFilter, setSearchFilter] = useState<SearchFilter>("all");
   const [top, setTop] = useState<Track[]>([]);
   const [topLoading, setTopLoading] = useState(true);
+  const [library, setLibrary] = useState<SpotifyPlaylist[]>([]);
+  const [libraryAlbums, setLibraryAlbums] = useState<SpotifyAlbum[]>([]);
+  const recentTracks = useSettings((state) => state.recent);
+
+  // Histórico de telas (botões voltar/avançar). Cada passo guarda como reabrir a tela.
+  const history = useRef<{ stack: { key: string; go: () => void }[]; pos: number }>({
+    stack: [],
+    pos: -1,
+  });
+  const restoring = useRef(false);
+  const [, setHistoryTick] = useState(0);
+  const visit = useCallback((key: string, go: () => void) => {
+    if (restoring.current) return;
+    const h = history.current;
+    if (h.stack[h.pos]?.key === key) return;
+    h.stack = [...h.stack.slice(0, h.pos + 1), { key, go }];
+    h.pos = h.stack.length - 1;
+    setHistoryTick((tick) => tick + 1);
+  }, []);
+  const stepHistory = (delta: -1 | 1) => {
+    const h = history.current;
+    const target = h.stack[h.pos + delta];
+    if (!target) return;
+    h.pos += delta;
+    restoring.current = true;
+    try {
+      target.go();
+    } finally {
+      restoring.current = false;
+    }
+    setError(null);
+    setHistoryTick((tick) => tick + 1);
+  };
   const [spotifyTick, setSpotifyTick] = useState(0);
   const [album, setAlbum] = useState<AlbumViewState | null>(null);
   const [artist, setArtist] = useState<ArtistViewState | null>(null);
@@ -203,6 +258,25 @@ export default function App() {
     };
   }, []);
 
+  // Playlists da barra lateral
+  useEffect(() => {
+    if (!spotifyConnected()) {
+      setLibrary([]);
+      setLibraryAlbums([]);
+      return;
+    }
+    let alive = true;
+    fetchPlaylists()
+      .then((items) => alive && setLibrary(items))
+      .catch(() => undefined);
+    savedAlbums(30)
+      .then((items) => alive && setLibraryAlbums(items))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [spotifyTick]);
+
   // Top do mês (reconsulta quando o Spotify conecta/desconecta)
   useEffect(() => {
     if (!spotifyConnected()) {
@@ -247,6 +321,7 @@ export default function App() {
         .then((result) => {
           if (cancelled) return;
           setResults(result);
+          setSearched({ term, failure: null });
           if (
             result.tracks.length > 0 ||
             result.albums.length > 0 ||
@@ -257,7 +332,10 @@ export default function App() {
           }
         })
         .catch((err: unknown) => {
-          if (!cancelled) setError(messageOf(err));
+          if (cancelled) return;
+          setResults(EMPTY_RESULTS);
+          setSearched({ term, failure: messageOf(err) });
+          setError(messageOf(err));
         })
         .finally(() => {
           if (!cancelled) setSearching(false);
@@ -433,6 +511,7 @@ export default function App() {
   }, []);
 
   const openSpotifyPlaylist = useCallback(async (playlist: SpotifyPlaylist) => {
+    visit(`playlist:${playlist.id}`, () => void openSpotifyPlaylist(playlist));
     const data: Album = {
       id: playlist.id,
       title: playlist.title,
@@ -454,6 +533,7 @@ export default function App() {
   }, []);
 
   const openAlbum = useCallback(async (item: SpotifyAlbum) => {
+    visit(`album:${item.id}`, () => void openAlbum(item));
     const data: Album = {
       id: item.id,
       title: item.title,
@@ -481,6 +561,7 @@ export default function App() {
   }, []);
 
   const openArtist = useCallback(async (item: SpotifyArtist) => {
+    visit(`artist:${item.id}`, () => void openArtist(item));
     setView("artist");
     setError(null);
     setArtist({ data: item, tracks: [], albums: [], loading: true });
@@ -497,6 +578,14 @@ export default function App() {
       setError(messageOf(err));
     }
   }, []);
+
+  const openTrackArtist = useCallback(
+    (track: Track) => {
+      if (!track.artistId) return;
+      void openArtist({ id: track.artistId, name: track.artistName ?? track.artist, genres: [] });
+    },
+    [openArtist],
+  );
 
   const openLink = useCallback(
     async (text: string) => {
@@ -536,6 +625,7 @@ export default function App() {
   );
 
   const navigate = (next: ViewKind) => {
+    visit(`view:${next}`, () => setView(next));
     setView(next);
     setError(null);
   };
@@ -554,6 +644,7 @@ export default function App() {
     if (!connected) {
       body = (
         <SpotifyView
+          onArtist={openTrackArtist}
           onPlay={play}
           onOpenPlaylist={openSpotifyPlaylist}
           onOpenAlbum={(item) => void openAlbum(item)}
@@ -564,21 +655,38 @@ export default function App() {
     } else {
       body = (
         <>
-          <section className="hero">
-            <span className="pill">Spotify Premium</span>
-            <h2>Suas músicas em alta.</h2>
-            <p>
-              O que você mais ouviu nas últimas quatro semanas, direto do catálogo do Spotify —
-              com controle total de reprodução aqui no Sonora.
-            </p>
+          <h2 className="greeting">{greeting()}</h2>
+
+          {library.length > 0 && (
+            <div className="quick-grid">
+              {library.slice(0, 8).map((item) => (
+                <button
+                  key={item.id}
+                  className="quick-tile"
+                  onClick={() => void openSpotifyPlaylist(item)}
+                >
+                  <Cover src={item.artwork} alt={item.title} iconSize={20} />
+                  <strong>{item.title}</strong>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {recentTracks.length > 0 && (
+            <Section title="Tocadas recentemente" hint={`${Math.min(recentTracks.length, 10)} faixas`}>
+              <CardGrid tracks={recentTracks.slice(0, 10)} onPlay={play} />
+            </Section>
+          )}
+
+          <div className="home-actions">
             <button
               className="primary"
               onClick={() => top.length > 0 && play(top, 0)}
               disabled={top.length === 0}
             >
-              <PlayIcon size={17} /> Tocar top
+              <PlayIcon size={17} /> Tocar seu top
             </button>
-          </section>
+          </div>
 
           <div className="range-row">
             <div className="segmented range-tabs" role="tablist" aria-label="Período do top">
@@ -637,8 +745,10 @@ export default function App() {
         ) : (
           <div className="empty">Digite pelo menos 2 letras para buscar.</div>
         );
-    } else if (searching) {
+    } else if (searching || searched.term !== term) {
       body = <Loader label={`Buscando “${term}”…`} />;
+    } else if (searched.failure !== null) {
+      body = <div className="empty">A busca por “{term}” falhou: {searched.failure}</div>;
     } else if (
       results.tracks.length === 0 &&
       results.albums.length === 0 &&
@@ -664,7 +774,7 @@ export default function App() {
           {(searchFilter === "all" || searchFilter === "tracks") &&
             results.tracks.length > 0 && (
             <Section title="Músicas" hint={`${results.tracks.length} no Spotify`}>
-              <TrackList tracks={results.tracks} onPlay={play} />
+              <TrackList tracks={results.tracks} onPlay={play} onArtist={openTrackArtist} />
             </Section>
           )}
 
@@ -734,7 +844,7 @@ export default function App() {
     body =
       favorites.length > 0 ? (
         <Section title="Suas favoritas" hint={`${favorites.length} faixas`}>
-          <TrackList tracks={favorites} onPlay={play} />
+          <TrackList tracks={favorites} onPlay={play} onArtist={openTrackArtist} />
         </Section>
       ) : (
         <div className="empty">Nenhuma favorita ainda. Toque no coração de uma faixa.</div>
@@ -742,6 +852,7 @@ export default function App() {
   } else if (view === "spotify") {
     body = (
       <SpotifyView
+        onArtist={openTrackArtist}
         onPlay={play}
         onOpenPlaylist={openSpotifyPlaylist}
         onOpenAlbum={(item) => void openAlbum(item)}
@@ -785,7 +896,7 @@ export default function App() {
         {album.loading ? (
           <Loader label={album.kind === "album" ? "Abrindo álbum…" : "Abrindo playlist…"} />
         ) : (
-          <TrackList tracks={album.tracks} onPlay={play} />
+          <TrackList tracks={album.tracks} onPlay={play} onArtist={openTrackArtist} />
         )}
       </>
     );
@@ -835,7 +946,7 @@ export default function App() {
           <>
             {artist.tracks.length > 0 && (
               <Section title="Mais ouvidas" hint={`${artist.tracks.length} faixas`}>
-                <TrackList tracks={artist.tracks} onPlay={play} />
+                <TrackList tracks={artist.tracks} onPlay={play} onArtist={openTrackArtist} />
               </Section>
             )}
 
@@ -867,10 +978,39 @@ export default function App() {
 
   return (
     <div className="app">
-      <Sidebar view={view} onNavigate={navigate} favoriteCount={favorites.length} />
+      <Sidebar
+        albums={libraryAlbums}
+        onOpenAlbum={(item) => void openAlbum(item)}
+        view={view}
+        onNavigate={navigate}
+        favoriteCount={favorites.length}
+        library={library}
+        activeId={view === "album" ? album?.data.id : undefined}
+        onOpenPlaylist={(item) => void openSpotifyPlaylist(item)}
+      />
 
       <main className="main">
         <header className="topbar">
+          <div className="nav-arrows">
+            <button
+              className="icon-btn round"
+              onClick={() => stepHistory(-1)}
+              disabled={history.current.pos <= 0}
+              aria-label="Voltar"
+              title="Voltar"
+            >
+              <BackIcon size={18} />
+            </button>
+            <button
+              className="icon-btn round"
+              onClick={() => stepHistory(1)}
+              disabled={history.current.pos >= history.current.stack.length - 1}
+              aria-label="Avançar"
+              title="Avançar"
+            >
+              <ForwardIcon size={18} />
+            </button>
+          </div>
           <div className="search-box">
             <SearchIcon size={17} />
             <input
