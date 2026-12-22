@@ -23,8 +23,24 @@ export function Section({
 export function Loader({ label }: { label: string }) {
   return (
     <div className="loader">
-      <span className="spinner" />
+      <sonora-face estado="carregando" />
       <span>{label}</span>
+    </div>
+  );
+}
+
+/** Tela vazia com o fantasminha da marca. */
+export function Empty({
+  children,
+  estado = "pronto",
+}: {
+  children: ReactNode;
+  estado?: "pronto" | "offline";
+}) {
+  return (
+    <div className="empty">
+      <sonora-face estado={estado} />
+      <p>{children}</p>
     </div>
   );
 }

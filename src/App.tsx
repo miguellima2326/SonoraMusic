@@ -14,7 +14,7 @@ import { LyricsPanel } from "./components/LyricsPanel";
 import { NowPlaying } from "./components/NowPlaying";
 import { PlayerBar } from "./components/PlayerBar";
 import { QueuePanel } from "./components/QueuePanel";
-import { Loader, Section } from "./components/Section";
+import { Empty, Loader, Section } from "./components/Section";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
 import { SpotifyView } from "./components/SpotifyView";
@@ -712,9 +712,9 @@ export default function App() {
               <CardGrid tracks={top} onPlay={play} />
             </Section>
           ) : (
-            <div className="empty">
+            <Empty>
               O Spotify não devolveu faixas do seu top. Ouça algo no Spotify e volte aqui.
-            </div>
+            </Empty>
           )}
         </>
       );
@@ -723,7 +723,7 @@ export default function App() {
     const term = query.trim();
 
     if (!connected) {
-      body = <div className="empty">Conecte o Spotify na aba lateral para buscar músicas.</div>;
+      body = <Empty>Conecte o Spotify na aba lateral para buscar músicas.</Empty>;
     } else if (term.length < 2) {
       body =
         searchHistory.length > 0 ? (
@@ -743,19 +743,19 @@ export default function App() {
             </div>
           </Section>
         ) : (
-          <div className="empty">Digite pelo menos 2 letras para buscar.</div>
+          <Empty>Digite pelo menos 2 letras para buscar.</Empty>
         );
     } else if (searching || searched.term !== term) {
       body = <Loader label={`Buscando “${term}”…`} />;
     } else if (searched.failure !== null) {
-      body = <div className="empty">A busca por “{term}” falhou: {searched.failure}</div>;
+      body = <Empty>A busca por “{term}” falhou: {searched.failure}</Empty>;
     } else if (
       results.tracks.length === 0 &&
       results.albums.length === 0 &&
       results.playlists.length === 0 &&
       results.artists.length === 0
     ) {
-      body = <div className="empty">Nada encontrado para “{term}”.</div>;
+      body = <Empty>Nada encontrado para “{term}”.</Empty>;
     } else {
       body = (
         <>
@@ -847,7 +847,7 @@ export default function App() {
           <TrackList tracks={favorites} onPlay={play} onArtist={openTrackArtist} />
         </Section>
       ) : (
-        <div className="empty">Nenhuma favorita ainda. Toque no coração de uma faixa.</div>
+        <Empty>Nenhuma favorita ainda. Toque no coração de uma faixa.</Empty>
       );
   } else if (view === "spotify") {
     body = (

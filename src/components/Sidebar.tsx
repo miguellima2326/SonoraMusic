@@ -29,13 +29,7 @@ export function Sidebar({
   return (
     <aside className="sidebar">
       <div className="brand">
-        <div className="brand-mark">
-          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="4" y="10" width="3" height="8" rx="1.5" fill="currentColor" />
-            <rect x="10.5" y="5" width="3" height="13" rx="1.5" fill="currentColor" />
-            <rect x="17" y="8" width="3" height="10" rx="1.5" fill="currentColor" />
-          </svg>
-        </div>
+        <img className="brand-mark" src="/sonora-icone.svg" alt="" width="38" height="38" />
         <div>
           <h1>Sonora</h1>
           <span>seu Spotify, do seu jeito</span>
