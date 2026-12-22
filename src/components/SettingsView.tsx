@@ -1,7 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 import { formatTime } from "../lib/format";
-import { disableNativePlayback, enableNativePlayback } from "../lib/native-player";
+import {
+  disableNativePlayback,
+  enableNativePlayback,
+  restartNativePlayback,
+} from "../lib/native-player";
 import { hasPlaybackAuth, logoutPlayback } from "../lib/playback-auth";
 import { loadAuth, logout } from "../lib/spotify-auth";
 import { getDevices, type SpotifyDevice } from "../lib/spotify-player";
@@ -83,6 +87,24 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
   const spectrumBar = useSettings((state) => state.spectrumBar);
   const setSpectrumBar = useSettings((state) => state.setSpectrumBar);
   const closeToTray = useSettings((state) => state.closeToTray);
+  const audioDevice = useSettings((state) => state.audioDevice);
+  const setAudioDevice = useSettings((state) => state.setAudioDevice);
+  const [outputs, setOutputs] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    void invoke<{ id: string; name: string }[]>("list_audio_outputs")
+      .then(setOutputs)
+      .catch(() => undefined);
+  }, []);
+  const changeOutput = (id: string) => {
+    setAudioDevice(id || null);
+    if (!useSettings.getState().nativePlayback) return;
+    // O player interno precisa reiniciar para tocar na nova saída.
+    usePlayer.getState().setNotice("Trocando a saída de áudio… toque a música de novo.");
+    restartNativePlayback().catch((err: unknown) =>
+      usePlayer.getState().setError(err instanceof Error ? err.message : String(err)),
+    );
+  };
   const keepAwake = useSettings((state) => state.keepAwake);
   const setKeepAwake = useSettings((state) => state.setKeepAwake);
   const startHidden = useSettings((state) => state.startHidden);
@@ -345,6 +367,26 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
             <button className="ghost" onClick={() => void refreshDevices()} disabled={loadingDevices}>
               {loadingDevices ? "Atualizando…" : "Atualizar"}
             </button>
+          </div>
+        </div>
+
+        <div className="set-row">
+          <div>
+            <strong>Saída de áudio</strong>
+            <span>Onde o player interno do Sonora toca (placa de som, fone, HDMI…)</span>
+          </div>
+          <div className="device-select">
+            <select value={audioDevice ?? ""} onChange={(event) => changeOutput(event.target.value)}>
+              <option value="">Padrão do sistema</option>
+              {audioDevice && !outputs.some((output) => output.id === audioDevice) && (
+                <option value={audioDevice}>{audioDevice} (indisponível)</option>
+              )}
+              {outputs.map((output) => (
+                <option key={output.id} value={output.id}>
+                  {output.name}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 

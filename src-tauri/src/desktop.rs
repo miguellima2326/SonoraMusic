@@ -1,4 +1,5 @@
-//! Integração com o desktop: ícone na bandeja e teclas de mídia (MPRIS no Linux).
+//! Integração com o desktop: ícone na bandeja, teclas de mídia (MPRIS no Linux, SMTC no
+//! Windows, Centro de Controle no macOS) e comandos de terminal.
 //! Os dois mandam o evento "media-key" para a interface, que controla o player.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,11 +13,9 @@ pub struct DesktopState {
     close_to_tray: AtomicBool,
     has_tray: AtomicBool,
     awake: std::sync::Mutex<Option<keepawake::KeepAwake>>,
-    #[cfg(target_os = "linux")]
     media: std::sync::Mutex<Option<Media>>,
 }
 
-#[cfg(target_os = "linux")]
 pub struct Media {
     controls: souvlaki::MediaControls,
     metadata: (String, String, Option<String>),
@@ -52,7 +51,6 @@ pub fn setup(app: &AppHandle) {
         }
     }
 
-    #[cfg(target_os = "linux")]
     match build_media(app) {
         Ok(media) => *app.state::<DesktopState>().media.lock().unwrap() = Some(media),
         Err(err) => eprintln!("Sem teclas de mídia: {err}"),
@@ -94,14 +92,25 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn build_media(app: &AppHandle) -> Result<Media, String> {
     use souvlaki::{MediaControlEvent, MediaControls, PlatformConfig};
+
+    // No Windows os controles de mídia precisam do HWND da janela principal.
+    #[cfg(target_os = "windows")]
+    let hwnd = {
+        let window = app
+            .get_webview_window("main")
+            .ok_or("janela principal não encontrada")?;
+        let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+        Some(hwnd.0 as isize as *mut std::ffi::c_void)
+    };
+    #[cfg(not(target_os = "windows"))]
+    let hwnd = None;
 
     let mut controls = MediaControls::new(PlatformConfig {
         dbus_name: "sonora",
         display_name: "Sonora",
-        hwnd: None,
+        hwnd,
     })
     .map_err(|e| format!("{e:?}"))?;
 
@@ -141,7 +150,6 @@ pub fn media_update(
     playing: bool,
     state: State<DesktopState>,
 ) {
-    #[cfg(target_os = "linux")]
     {
         use souvlaki::{MediaMetadata, MediaPlayback, MediaPosition};
         use std::time::Duration;
@@ -172,8 +180,6 @@ pub fn media_update(
             MediaPlayback::Paused { progress }
         });
     }
-    #[cfg(not(target_os = "linux"))]
-    let _ = (title, artist, artwork, duration, position, playing, state);
 }
 
 /// Liga/desliga o bloqueio de suspensão do computador (enquanto toca música).
@@ -224,5 +230,34 @@ pub fn autostart_set(enabled: bool, hidden: bool) -> Result<(), String> {
         launcher.enable().map_err(|e| e.to_string())
     } else {
         launcher.disable().map_err(|e| e.to_string())
+    }
+}
+
+/// Comando de terminal (`sonora play-pause`, `sonora volume 40`...) em formato simples.
+fn cli_command(argv: &[String]) -> Option<String> {
+    let mut args = argv.iter().skip(1).map(String::as_str);
+    let verb = args.next()?;
+    let amount = |value: Option<&str>, default: u8| {
+        value.and_then(|v| v.parse::<u8>().ok()).unwrap_or(default).min(100)
+    };
+    match verb {
+        "play" | "pause" | "play-pause" | "toggle" | "next" | "prev" | "previous" | "mute"
+        | "like" | "shuffle" | "repeat" => Some(verb.to_string()),
+        "volume" => args
+            .next()
+            .and_then(|v| v.parse::<u8>().ok())
+            .map(|v| format!("volume:{}", v.min(100))),
+        "volume-up" | "volume-down" => Some(format!("{verb}:{}", amount(args.next(), 5))),
+        _ => None,
+    }
+}
+
+/// Chamado quando o Sonora é aberto de novo com ele já rodando. Um comando de
+/// terminal controla o app aberto; sem comando, só traz a janela de volta.
+pub fn on_second_instance(app: &AppHandle, argv: &[String]) {
+    if let Some(command) = cli_command(argv) {
+        let _ = app.emit("cli-command", command);
+    } else if !argv.iter().any(|arg| arg == "--minimizado") {
+        show_window(app);
     }
 }

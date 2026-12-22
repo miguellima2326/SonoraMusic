@@ -408,8 +408,8 @@ fn main() {
 
     let app = tauri::Builder::default()
         // Precisa ser o primeiro plugin: abrir de novo só traz a janela escondida.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            desktop::show_window(app)
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _| {
+            desktop::on_second_instance(app, &argv)
         }))
         .manage(desktop::DesktopState::default())
         .setup(|app| {
@@ -429,6 +429,7 @@ fn main() {
             native::start_native_player,
             native::stop_native_player,
             native::native_play,
+            native::list_audio_outputs,
             desktop::set_close_to_tray,
             desktop::media_update,
             desktop::set_keep_awake,

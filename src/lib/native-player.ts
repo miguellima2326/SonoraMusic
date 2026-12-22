@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getPlaybackToken, hasPlaybackAuth, loginPlayback } from "./playback-auth";
+import { useSettings } from "../store/settings";
 import { getDevices } from "./spotify-player";
 
 /** Nome do dispositivo Spotify Connect criado pelo player interno. */
@@ -35,7 +36,10 @@ async function waitForDevice(timeoutMs = 8000): Promise<boolean> {
 export async function enableNativePlayback(): Promise<string> {
   if (!hasPlaybackAuth()) await loginPlayback();
   const token = await getPlaybackToken();
-  const name = await invoke<string>("start_native_player", { accessToken: token });
+  const name = await invoke<string>("start_native_player", {
+    accessToken: token,
+    device: useSettings.getState().audioDevice,
+  });
   running = true;
   const ready = await waitForDevice();
   if (!ready) {
@@ -51,7 +55,10 @@ export async function enableNativePlayback(): Promise<string> {
 export async function ensureNativeStarted(): Promise<void> {
   if (running) return;
   const token = await getPlaybackToken();
-  await invoke<string>("start_native_player", { accessToken: token });
+  await invoke<string>("start_native_player", {
+    accessToken: token,
+    device: useSettings.getState().audioDevice,
+  });
   running = true;
 }
 
@@ -63,4 +70,10 @@ export async function disableNativePlayback(): Promise<void> {
   } finally {
     running = false;
   }
+}
+
+/** Reinicia o player interno (por exemplo, ao trocar a saída de áudio). */
+export async function restartNativePlayback(): Promise<void> {
+  await disableNativePlayback();
+  await ensureNativeStarted();
 }

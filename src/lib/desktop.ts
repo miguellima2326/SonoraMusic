@@ -3,6 +3,22 @@ import { listen } from "@tauri-apps/api/event";
 import { usePlayer } from "../store/player";
 import { useSettings } from "../store/settings";
 
+function onCommand(command: string) {
+  const player = usePlayer.getState();
+  const [verb, value] = command.split(":");
+  const amount = Number(value);
+  if (verb === "volume") player.setVolume(amount / 100);
+  else if (verb === "volume-up") player.setVolume(player.volume + amount / 100);
+  else if (verb === "volume-down") player.setVolume(player.volume - amount / 100);
+  else if (verb === "mute") player.toggleMute();
+  else if (verb === "shuffle") player.toggleShuffle();
+  else if (verb === "repeat") player.cycleRepeat();
+  else if (verb === "like") {
+    const track = player.current();
+    if (track) player.toggleFavorite(track);
+  } else onKey(verb === "play-pause" ? "toggle" : verb === "previous" ? "prev" : verb);
+}
+
 function onKey(key: string) {
   const player = usePlayer.getState();
   if (key === "toggle") player.toggle();
@@ -17,6 +33,7 @@ export function startDesktopIntegration() {
   if (!("__TAURI_INTERNALS__" in window)) return;
 
   void listen<string>("media-key", (event) => onKey(event.payload));
+  void listen<string>("cli-command", (event) => onCommand(event.payload));
 
   const applyTray = (enabled: boolean) => void invoke("set_close_to_tray", { enabled });
   applyTray(useSettings.getState().closeToTray);
