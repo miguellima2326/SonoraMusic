@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 import { formatTime } from "../lib/format";
 import { disableNativePlayback, enableNativePlayback } from "../lib/native-player";
@@ -57,9 +58,14 @@ const THEMES: { value: ThemeMode; label: string }[] = [
 
 const SHORTCUTS: [string, string][] = [
   ["Espaço", "Tocar / pausar"],
-  ["Shift + →", "Próxima faixa"],
-  ["Shift + ←", "Faixa anterior"],
+  ["Ctrl + →", "Próxima faixa"],
+  ["Ctrl + ←", "Faixa anterior"],
   ["→ / ←", "Avançar / voltar 5 segundos"],
+  ["Shift + → / ←", "Avançar / voltar 10 segundos"],
+  ["Ctrl + ↑ / ↓", "Aumentar / diminuir volume"],
+  ["B", "Curtir / descurtir a música"],
+  ["S", "Aleatório"],
+  ["R", "Repetir (desligado / tudo / uma)"],
   ["Ctrl + K", "Focar a busca"],
   ["+ / −", "Aumentar / diminuir volume"],
   ["M", "Silenciar / reativar"],
@@ -77,6 +83,22 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
   const spectrumBar = useSettings((state) => state.spectrumBar);
   const setSpectrumBar = useSettings((state) => state.setSpectrumBar);
   const closeToTray = useSettings((state) => state.closeToTray);
+  const keepAwake = useSettings((state) => state.keepAwake);
+  const setKeepAwake = useSettings((state) => state.setKeepAwake);
+  const startHidden = useSettings((state) => state.startHidden);
+  const setStartHidden = useSettings((state) => state.setStartHidden);
+  const [autostart, setAutostart] = useState(false);
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    void invoke<boolean>("autostart_enabled").then(setAutostart).catch(() => undefined);
+  }, []);
+  const changeAutostart = (enabled: boolean, hidden: boolean) => {
+    void invoke("autostart_set", { enabled, hidden })
+      .then(() => setAutostart(enabled))
+      .catch((err: unknown) =>
+        usePlayer.getState().setError(err instanceof Error ? err.message : String(err)),
+      );
+  };
   const setCloseToTray = useSettings((state) => state.setCloseToTray);
   const preferredDeviceId = useSettings((state) => state.preferredDeviceId);
   const nativePlayback = useSettings((state) => state.nativePlayback);
@@ -268,6 +290,30 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
 
       <section className="set-section">
         <h3>Reprodução</h3>
+
+        <Toggle
+          checked={autostart}
+          onChange={(value) => changeAutostart(value, startHidden)}
+          label="Iniciar com o computador"
+          hint="Abre o Sonora quando você entra no sistema"
+        />
+
+        <Toggle
+          checked={startHidden}
+          onChange={(value) => {
+            setStartHidden(value);
+            if (autostart) changeAutostart(true, value);
+          }}
+          label="Abrir direto na bandeja"
+          hint="Ao iniciar com o computador, não mostra a janela"
+        />
+
+        <Toggle
+          checked={keepAwake}
+          onChange={setKeepAwake}
+          label="Não deixar o computador suspender tocando"
+          hint="A tela ainda apaga e bloqueia normalmente"
+        />
 
         <Toggle
           checked={closeToTray}

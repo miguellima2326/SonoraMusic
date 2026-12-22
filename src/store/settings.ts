@@ -29,6 +29,8 @@ interface PersistedSettings {
   accentFromArt: boolean;
   compactRows: boolean;
   closeToTray: boolean;
+  keepAwake: boolean;
+  startHidden: boolean;
   spectrumBar: boolean;
   preferredDeviceId: string | null;
   nativePlayback: boolean;
@@ -46,6 +48,8 @@ const DEFAULTS: PersistedSettings = {
   accentFromArt: false,
   compactRows: false,
   closeToTray: true,
+  keepAwake: true,
+  startHidden: true,
   spectrumBar: true,
   preferredDeviceId: null,
   nativePlayback: false,
@@ -71,6 +75,8 @@ function load(): PersistedSettings {
       accentFromArt: Boolean(parsed.accentFromArt),
       compactRows: Boolean(parsed.compactRows),
       closeToTray: parsed.closeToTray !== false,
+      keepAwake: parsed.keepAwake !== false,
+      startHidden: parsed.startHidden !== false,
       spectrumBar: parsed.spectrumBar !== false,
       preferredDeviceId:
         typeof parsed.preferredDeviceId === "string" ? parsed.preferredDeviceId : null,
@@ -102,6 +108,8 @@ function persist(state: PersistedSettings) {
       accentFromArt: state.accentFromArt,
       compactRows: state.compactRows,
       closeToTray: state.closeToTray,
+      keepAwake: state.keepAwake,
+      startHidden: state.startHidden,
       spectrumBar: state.spectrumBar,
       preferredDeviceId: state.preferredDeviceId,
       nativePlayback: state.nativePlayback,
@@ -126,6 +134,8 @@ interface SettingsState extends PersistedSettings {
   setAccent(accent: string): void;
   setAccentFromArt(value: boolean): void;
   setSpectrumBar(value: boolean): void;
+  setKeepAwake(value: boolean): void;
+  setStartHidden(value: boolean): void;
   setCloseToTray(value: boolean): void;
   setCompactRows(value: boolean): void;
   setPreferredDevice(id: string | null): void;
@@ -171,6 +181,14 @@ export const useSettings = create<SettingsState>((set, get) => {
 
     setSpectrumBar(spectrumBar) {
       update({ spectrumBar });
+    },
+
+    setKeepAwake(keepAwake) {
+      update({ keepAwake });
+    },
+
+    setStartHidden(startHidden) {
+      update({ startHidden });
     },
 
     setCloseToTray(closeToTray) {

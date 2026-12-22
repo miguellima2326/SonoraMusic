@@ -24,6 +24,17 @@ export function startDesktopIntegration() {
     if (state.closeToTray !== previous.closeToTray) applyTray(state.closeToTray);
   });
 
+  // Não deixa o computador suspender enquanto toca
+  let awake: boolean | null = null;
+  const syncAwake = () => {
+    const want = usePlayer.getState().playing && useSettings.getState().keepAwake;
+    if (want === awake) return;
+    awake = want;
+    void invoke("set_keep_awake", { enabled: want }).catch(() => undefined);
+  };
+  usePlayer.subscribe(syncAwake);
+  useSettings.subscribe(syncAwake);
+
   let last = "";
   usePlayer.subscribe((state) => {
     const track = state.current();

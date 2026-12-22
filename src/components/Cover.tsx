@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useCoverViewer } from "../store/cover";
 import { MusicIcon } from "./Icons";
 
 interface CoverProps {
@@ -6,9 +7,11 @@ interface CoverProps {
   alt: string;
   className?: string;
   iconSize?: number;
+  /** Clicar na capa abre ela em tamanho grande. */
+  zoom?: boolean;
 }
 
-export function Cover({ src, alt, className, iconSize = 20 }: CoverProps) {
+export function Cover({ src, alt, className, iconSize = 20, zoom = false }: CoverProps) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -16,7 +19,18 @@ export function Cover({ src, alt, className, iconSize = 20 }: CoverProps) {
   }, [src]);
 
   return (
-    <div className={`cover ${className ?? ""}`}>
+    <div
+      className={`cover ${zoom && src ? "zoomable" : ""} ${className ?? ""}`}
+      onClick={
+        zoom && src
+          ? (event) => {
+              event.stopPropagation();
+              useCoverViewer.getState().open(src, alt);
+            }
+          : undefined
+      }
+      title={zoom && src ? "Ver capa em tamanho grande" : undefined}
+    >
       {src && !failed ? (
         <img src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} />
       ) : (

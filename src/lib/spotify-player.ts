@@ -235,11 +235,18 @@ export async function artistTopTracks(id: string, artistName?: string): Promise<
   }
 }
 
-export async function artistAlbums(id: string): Promise<SpotifyAlbum[]> {
-  const json = await spotifyJson<{ items?: ApiAlbum[] }>(
-    `/artists/${encodeURIComponent(id)}/albums?include_groups=album,single&limit=${CATALOG_LIMIT}`,
+export type AlbumGroup = "album" | "single" | "compilation" | "appears_on";
+
+export async function artistAlbums(
+  id: string,
+  group: AlbumGroup = "album",
+  offset = 0,
+): Promise<{ items: SpotifyAlbum[]; total: number }> {
+  const json = await spotifyJson<{ items?: ApiAlbum[]; total?: number }>(
+    `/artists/${encodeURIComponent(id)}/albums?include_groups=${group}&limit=${CATALOG_LIMIT}&offset=${offset}`,
   );
-  return (json?.items ?? []).map(toAlbum);
+  const items = (json?.items ?? []).map(toAlbum);
+  return { items, total: json?.total ?? offset + items.length };
 }
 
 export async function getTrack(id: string): Promise<Track> {

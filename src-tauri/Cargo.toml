@@ -18,6 +18,8 @@ open = "5"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "gzip"] }
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["sync"] }
+keepawake = "0.6.1"
+auto-launch = "0.6.1"
 
 # Player embutido (librespot): no Linux usa PulseAudio (funciona no PipeWire);
 # no Windows/macOS usa o backend rodio/cpal.

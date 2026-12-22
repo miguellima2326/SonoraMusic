@@ -215,6 +215,7 @@ export function NowPlaying() {
           src={track?.artwork}
           alt={track?.title ?? ""}
           className="np-cover"
+          zoom
           iconSize={64}
         />
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { CardGrid } from "./components/CardGrid";
+import { CoverViewer } from "./components/CoverViewer";
 import { Cover } from "./components/Cover";
 import {
   BackIcon,
@@ -24,6 +25,7 @@ import { audio } from "./lib/audio";
 import { ensureNativeStarted, markNativeStopped } from "./lib/native-player";
 import {
   artistAlbums,
+  type AlbumGroup,
   artistTopTracks,
   getAlbum,
   getArtist,
@@ -88,8 +90,18 @@ interface ArtistViewState {
   data: SpotifyArtist;
   tracks: Track[];
   albums: SpotifyAlbum[];
+  albumGroup: AlbumGroup;
+  albumsTotal: number;
+  albumsLoading: boolean;
   loading: boolean;
 }
+
+const ALBUM_GROUPS: { value: AlbumGroup; label: string }[] = [
+  { value: "album", label: "Álbuns" },
+  { value: "single", label: "Singles e EPs" },
+  { value: "compilation", label: "Coletâneas" },
+  { value: "appears_on", label: "Aparece em" },
+];
 
 function greeting(): string {
   const hour = new Date().getHours();
@@ -114,6 +126,10 @@ export default function App() {
   const [topLoading, setTopLoading] = useState(true);
   const [library, setLibrary] = useState<SpotifyPlaylist[]>([]);
   const [libraryAlbums, setLibraryAlbums] = useState<SpotifyAlbum[]>([]);
+  useEffect(() => {
+    artistRef.current = artist;
+    albumRef.current = album;
+  });
   const recentTracks = useSettings((state) => state.recent);
 
   // Histórico de telas (botões voltar/avançar). Cada passo guarda como reabrir a tela.
@@ -149,6 +165,9 @@ export default function App() {
   const [album, setAlbum] = useState<AlbumViewState | null>(null);
   const [artist, setArtist] = useState<ArtistViewState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Cópias de leitura para callbacks estáveis
+  const artistRef = useRef<ArtistViewState | null>(null);
+  const albumRef = useRef<AlbumViewState | null>(null);
 
   const favorites = usePlayer((state) => state.favorites);
   const storeError = usePlayer((state) => state.error);
@@ -449,7 +468,31 @@ export default function App() {
         return;
       }
 
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      // Ctrl (ou Cmd): anterior/próxima e volume, como no Spotifast
+      if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+        switch (event.code) {
+          case "ArrowRight":
+            event.preventDefault();
+            player.next();
+            break;
+          case "ArrowLeft":
+            event.preventDefault();
+            player.prev();
+            break;
+          case "ArrowUp":
+            event.preventDefault();
+            player.setVolume(player.volume + 0.05);
+            break;
+          case "ArrowDown":
+            event.preventDefault();
+            player.setVolume(player.volume - 0.05);
+            break;
+          default:
+            break;
+        }
+        return;
+      }
+      if (event.altKey) return;
 
       if (event.key === "?") {
         setView("settings");
@@ -463,22 +506,25 @@ export default function App() {
           player.toggle();
           break;
         case "ArrowRight":
-          if (event.shiftKey) {
-            event.preventDefault();
-            player.next();
-          } else {
-            event.preventDefault();
-            player.seek(Math.min(player.position + 5, player.duration || Infinity));
-          }
+          event.preventDefault();
+          player.seek(
+            Math.min(player.position + (event.shiftKey ? 10 : 5), player.duration || Infinity),
+          );
           break;
         case "ArrowLeft":
-          if (event.shiftKey) {
-            event.preventDefault();
-            player.prev();
-          } else {
-            event.preventDefault();
-            player.seek(Math.max(0, player.position - 5));
-          }
+          event.preventDefault();
+          player.seek(Math.max(0, player.position - (event.shiftKey ? 10 : 5)));
+          break;
+        case "KeyB": {
+          const track = player.current();
+          if (track) player.toggleFavorite(track);
+          break;
+        }
+        case "KeyS":
+          player.toggleShuffle();
+          break;
+        case "KeyR":
+          player.cycleRepeat();
           break;
         case "KeyM":
           player.toggleMute();
@@ -564,7 +610,15 @@ export default function App() {
     visit(`artist:${item.id}`, () => void openArtist(item));
     setView("artist");
     setError(null);
-    setArtist({ data: item, tracks: [], albums: [], loading: true });
+    setArtist({
+      data: item,
+      tracks: [],
+      albums: [],
+      albumGroup: "album",
+      albumsTotal: 0,
+      albumsLoading: false,
+      loading: true,
+    });
 
     try {
       const [data, tracks, albums] = await Promise.all([
@@ -572,9 +626,25 @@ export default function App() {
         artistTopTracks(item.id, item.name),
         artistAlbums(item.id),
       ]);
-      setArtist({ data, tracks, albums, loading: false });
+      setArtist({
+        data,
+        tracks,
+        albums: albums.items,
+        albumGroup: "album",
+        albumsTotal: albums.total,
+        albumsLoading: false,
+        loading: false,
+      });
     } catch (err: unknown) {
-      setArtist({ data: item, tracks: [], albums: [], loading: false });
+      setArtist({
+        data: item,
+        tracks: [],
+        albums: [],
+        albumGroup: "album",
+        albumsTotal: 0,
+        albumsLoading: false,
+        loading: false,
+      });
       setError(messageOf(err));
     }
   }, []);
@@ -586,6 +656,50 @@ export default function App() {
     },
     [openArtist],
   );
+
+  /** Troca o filtro da discografia ou carrega a próxima página dele. */
+  const loadAlbums = useCallback(async (group: AlbumGroup, more: boolean) => {
+    const current = artistRef.current;
+    if (!current) return;
+    const id = current.data.id;
+    const offset = more && group === current.albumGroup ? current.albums.length : 0;
+    setArtist((prev) =>
+      prev && prev.data.id === id
+        ? { ...prev, albumGroup: group, albumsLoading: true, albums: offset === 0 ? [] : prev.albums }
+        : prev,
+    );
+    try {
+      const result = await artistAlbums(id, group, offset);
+      setArtist((prev) =>
+        prev && prev.data.id === id && prev.albumGroup === group
+          ? {
+              ...prev,
+              albums: offset === 0 ? result.items : [...prev.albums, ...result.items],
+              albumsTotal: result.total,
+              albumsLoading: false,
+            }
+          : prev,
+      );
+    } catch (err: unknown) {
+      setArtist((prev) => (prev ? { ...prev, albumsLoading: false } : prev));
+      setError(messageOf(err));
+    }
+  }, []);
+
+  const refreshPlaylist = useCallback(async () => {
+    const current = albumRef.current;
+    if (!current || current.kind !== "playlist") return;
+    const id = current.data.id;
+    setAlbum((prev) => (prev && prev.data.id === id ? { ...prev, loading: true } : prev));
+    try {
+      const tracks = await playlistTracks(id);
+      setAlbum((prev) => (prev && prev.data.id === id ? { ...prev, tracks, loading: false } : prev));
+      setSpotifyTick((tick) => tick + 1);
+    } catch (err: unknown) {
+      setAlbum((prev) => (prev && prev.data.id === id ? { ...prev, loading: false } : prev));
+      setError(messageOf(err));
+    }
+  }, []);
 
   const openLink = useCallback(
     async (text: string) => {
@@ -866,7 +980,7 @@ export default function App() {
     body = (
       <>
         <div className="album-head">
-          <Cover src={album.data.artwork} alt={album.data.title} iconSize={44} />
+          <Cover src={album.data.artwork} alt={album.data.title} iconSize={44} zoom />
           <div>
             <span className="pill">Spotify · {album.kind === "album" ? "Álbum" : "Playlist"}</span>
             <h2>{album.data.title}</h2>
@@ -889,6 +1003,11 @@ export default function App() {
               >
                 <ShuffleIcon size={16} /> Aleatório
               </button>
+              {album.kind === "playlist" && (
+                <button className="ghost" disabled={album.loading} onClick={() => void refreshPlaylist()}>
+                  {album.loading ? "Atualizando…" : "Atualizar"}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -911,6 +1030,7 @@ export default function App() {
             alt={artist.data.name}
             iconSize={44}
             className="artist-cover"
+            zoom
           />
           <div>
             <span className="pill">Spotify · Artista</span>
@@ -950,15 +1070,24 @@ export default function App() {
               </Section>
             )}
 
-            {artist.albums.length > 0 && (
-              <Section title="Álbuns e singles" hint={`${artist.albums.length} no Spotify`}>
+            <Section title="Discografia" hint={artist.albumsTotal ? `${artist.albumsTotal} no Spotify` : undefined}>
+              <div className="chips disco-chips">
+                {ALBUM_GROUPS.map((group) => (
+                  <button
+                    key={group.value}
+                    className={`chip ${artist.albumGroup === group.value ? "active" : ""}`}
+                    onClick={() => void loadAlbums(group.value, false)}
+                  >
+                    {group.label}
+                  </button>
+                ))}
+              </div>
+              {artist.albums.length === 0 && !artist.albumsLoading ? (
+                <div className="panel-empty">Nada nesta categoria.</div>
+              ) : (
                 <div className="grid">
                   {artist.albums.map((item) => (
-                    <button
-                      key={item.id}
-                      className="card"
-                      onClick={() => void openAlbum(item)}
-                    >
+                    <button key={item.id} className="card" onClick={() => void openAlbum(item)}>
                       <Cover src={item.artwork} alt={item.title} iconSize={26} />
                       <strong>{item.title}</strong>
                       <small>
@@ -968,8 +1097,16 @@ export default function App() {
                     </button>
                   ))}
                 </div>
-              </Section>
-            )}
+              )}
+              {artist.albumsLoading && <Loader label="Carregando…" />}
+              {!artist.albumsLoading && artist.albums.length < artist.albumsTotal && (
+                <div className="home-actions">
+                  <button className="ghost" onClick={() => void loadAlbums(artist.albumGroup, true)}>
+                    Mostrar mais
+                  </button>
+                </div>
+              )}
+            </Section>
           </>
         )}
       </>
@@ -1052,6 +1189,7 @@ export default function App() {
       {nowPlayingOpen && <NowPlaying />}
 
       <PlayerBar />
+      <CoverViewer />
     </div>
   );
 }
