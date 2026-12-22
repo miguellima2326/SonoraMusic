@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { copyText } from "../lib/clipboard";
 import { formatTime } from "../lib/format";
 import { addToQueue } from "../lib/spotify-player";
 import { isLiked, usePlayer } from "../store/player";
 import { useSettings } from "../store/settings";
 import type { Track } from "../types";
 import { Cover } from "./Cover";
-import { HeartIcon, LinkIcon, PlusIcon } from "./Icons";
+import { HeartIcon, MoreIcon, PlusIcon } from "./Icons";
+import { TrackMenu } from "./TrackMenu";
 
 const SOURCE_LABEL: Record<Track["source"], string> = {
   audius: "Audius",
@@ -21,9 +21,10 @@ interface TrackListProps {
   /** Contagem local de reproduções por id de faixa (opcional). */
   playCounts?: Record<string, number>;
   onArtist?: (track: Track) => void;
+  onAlbum?: (track: Track) => void;
 }
 
-export function TrackList({ tracks, onPlay, playCounts, onArtist }: TrackListProps) {
+export function TrackList({ tracks, onPlay, playCounts, onArtist, onAlbum }: TrackListProps) {
   const currentId = usePlayer((state) => state.current()?.id);
   const playing = usePlayer((state) => state.playing);
   const favorites = usePlayer((state) => state.favorites);
@@ -32,19 +33,11 @@ export function TrackList({ tracks, onPlay, playCounts, onArtist }: TrackListPro
   useEffect(() => loadLiked(tracks), [tracks, loadLiked]);
   const toggleFavorite = usePlayer((state) => state.toggleFavorite);
   const setError = usePlayer((state) => state.setError);
-  const setNotice = usePlayer((state) => state.setNotice);
   const compact = useSettings((state) => state.compactRows);
 
   const [addedId, setAddedId] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ track: Track; x: number; y: number } | null>(null);
   const timer = useRef<number | null>(null);
-
-  const copyLink = (track: Track) => {
-    if (!track.permalink) return;
-    void copyText(track.permalink).then((ok) => {
-      if (ok) setNotice(`Link copiado: ${track.title}`);
-      else setError("Não consegui copiar o link para a área de transferência.");
-    });
-  };
 
   const queue = (track: Track) => {
     if (!track.uri) return;
@@ -71,6 +64,10 @@ export function TrackList({ tracks, onPlay, playCounts, onArtist }: TrackListPro
             key={track.id}
             className={`row ${isCurrent ? "active" : ""}`}
             onClick={() => onPlay(tracks, index)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              setMenu({ track, x: event.clientX, y: event.clientY });
+            }}
           >
             <span className="idx">
               {isCurrent && playing ? (
@@ -112,22 +109,10 @@ export function TrackList({ tracks, onPlay, playCounts, onArtist }: TrackListPro
               </span>
             ) : null}
 
-            <span className="src">{SOURCE_LABEL[track.source]}</span>
+            <span className="src" title={track.releaseDate ? `Lançamento: ${track.releaseDate}` : undefined}>
+              {track.releaseDate ? track.releaseDate.slice(0, 4) : SOURCE_LABEL[track.source]}
+            </span>
             <span className="dur">{live ? "AO VIVO" : formatTime(track.duration)}</span>
-
-            {track.permalink && (
-              <button
-                className="fav"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  copyLink(track);
-                }}
-                aria-label="Copiar link"
-                title="Copiar link do Spotify"
-              >
-                <LinkIcon size={15} />
-              </button>
-            )}
 
             {track.uri && (
               <button
@@ -153,9 +138,32 @@ export function TrackList({ tracks, onPlay, playCounts, onArtist }: TrackListPro
             >
               <HeartIcon size={16} filled={isFavorite} />
             </button>
+
+            <button
+              className="fav more"
+              onClick={(event) => {
+                event.stopPropagation();
+                const box = event.currentTarget.getBoundingClientRect();
+                setMenu({ track, x: box.left, y: box.bottom + 4 });
+              }}
+              aria-label="Mais opções"
+              title="Mais opções"
+            >
+              <MoreIcon size={17} />
+            </button>
           </div>
         );
       })}
+      {menu && (
+        <TrackMenu
+          track={menu.track}
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          onArtist={onArtist}
+          onAlbum={onAlbum}
+        />
+      )}
     </div>
   );
 }

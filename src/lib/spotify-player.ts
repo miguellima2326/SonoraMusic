@@ -10,7 +10,7 @@ interface ApiTrack {
   type?: string;
   duration_ms: number;
   artists: { id?: string; name: string }[];
-  album?: { id?: string; images?: { url: string }[] };
+  album?: { id?: string; name?: string; release_date?: string; images?: { url: string }[] };
   external_urls?: { spotify?: string };
 }
 
@@ -112,6 +112,8 @@ function toTrack(track: ApiTrack, artworkOverride?: string): Track {
     artistId: track.artists?.[0]?.id,
     artistName: track.artists?.[0]?.name,
     albumId: track.album?.id,
+    albumName: track.album?.name,
+    releaseDate: track.album?.release_date,
   };
 }
 
