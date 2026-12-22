@@ -17,6 +17,9 @@ export interface Track {
   artistId?: string;
   artistName?: string;
   albumId?: string;
+  albumName?: string;
+  /** Data de lançamento do álbum (AAAA, AAAA-MM ou AAAA-MM-DD). */
+  releaseDate?: string;
 }
 
 export interface Album {

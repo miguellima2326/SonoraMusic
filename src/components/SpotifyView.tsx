@@ -31,6 +31,7 @@ interface SpotifyViewProps {
   onOpenAlbum: (album: SpotifyAlbum) => void;
   onOpenLink: (text: string) => void;
   onArtist: (track: Track) => void;
+  onAlbum: (track: Track) => void;
   onConnectionChange: () => void;
 }
 
@@ -44,6 +45,7 @@ export function SpotifyView({
   onOpenAlbum,
   onOpenLink,
   onArtist,
+  onAlbum,
   onConnectionChange,
 }: SpotifyViewProps) {
   const [connected, setConnected] = useState(() => isConnected());
@@ -270,7 +272,7 @@ export function SpotifyView({
               <TrackList
                 tracks={topPlayed.map((entry) => entry.track)}
                 onPlay={onPlay}
-                onArtist={onArtist}
+                onArtist={onArtist} onAlbum={onAlbum}
                 playCounts={playCounts}
               />
             </Section>
@@ -278,13 +280,13 @@ export function SpotifyView({
 
           {recent.length > 0 && (
             <Section title="Tocadas recentemente" hint={`${recent.length} faixas`}>
-              <TrackList tracks={recent} onPlay={onPlay} onArtist={onArtist} />
+              <TrackList tracks={recent} onPlay={onPlay} onArtist={onArtist} onAlbum={onAlbum} />
             </Section>
           )}
 
           {liked.length > 0 && (
             <Section title="Suas músicas curtidas" hint={`${liked.length} faixas`}>
-              <TrackList tracks={liked} onPlay={onPlay} onArtist={onArtist} />
+              <TrackList tracks={liked} onPlay={onPlay} onArtist={onArtist} onAlbum={onAlbum} />
             </Section>
           )}
 

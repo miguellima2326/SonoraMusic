@@ -701,6 +701,19 @@ export default function App() {
     }
   }, []);
 
+  const openTrackAlbum = useCallback(
+    (track: Track) => {
+      if (!track.albumId) return;
+      void openAlbum({
+        id: track.albumId,
+        title: track.albumName ?? track.title,
+        artist: track.artist,
+        artwork: track.artwork,
+      });
+    },
+    [openAlbum],
+  );
+
   const openLink = useCallback(
     async (text: string) => {
       const match = text.match(OPEN_LINK_RE);
@@ -758,7 +771,7 @@ export default function App() {
     if (!connected) {
       body = (
         <SpotifyView
-          onArtist={openTrackArtist}
+          onArtist={openTrackArtist} onAlbum={openTrackAlbum}
           onPlay={play}
           onOpenPlaylist={openSpotifyPlaylist}
           onOpenAlbum={(item) => void openAlbum(item)}
@@ -888,7 +901,7 @@ export default function App() {
           {(searchFilter === "all" || searchFilter === "tracks") &&
             results.tracks.length > 0 && (
             <Section title="Músicas" hint={`${results.tracks.length} no Spotify`}>
-              <TrackList tracks={results.tracks} onPlay={play} onArtist={openTrackArtist} />
+              <TrackList tracks={results.tracks} onPlay={play} onArtist={openTrackArtist} onAlbum={openTrackAlbum} />
             </Section>
           )}
 
@@ -958,7 +971,7 @@ export default function App() {
     body =
       favorites.length > 0 ? (
         <Section title="Suas favoritas" hint={`${favorites.length} faixas`}>
-          <TrackList tracks={favorites} onPlay={play} onArtist={openTrackArtist} />
+          <TrackList tracks={favorites} onPlay={play} onArtist={openTrackArtist} onAlbum={openTrackAlbum} />
         </Section>
       ) : (
         <Empty>Nenhuma favorita ainda. Toque no coração de uma faixa.</Empty>
@@ -966,7 +979,7 @@ export default function App() {
   } else if (view === "spotify") {
     body = (
       <SpotifyView
-        onArtist={openTrackArtist}
+        onArtist={openTrackArtist} onAlbum={openTrackAlbum}
         onPlay={play}
         onOpenPlaylist={openSpotifyPlaylist}
         onOpenAlbum={(item) => void openAlbum(item)}
@@ -1015,7 +1028,7 @@ export default function App() {
         {album.loading ? (
           <Loader label={album.kind === "album" ? "Abrindo álbum…" : "Abrindo playlist…"} />
         ) : (
-          <TrackList tracks={album.tracks} onPlay={play} onArtist={openTrackArtist} />
+          <TrackList tracks={album.tracks} onPlay={play} onArtist={openTrackArtist} onAlbum={openTrackAlbum} />
         )}
       </>
     );
@@ -1066,7 +1079,7 @@ export default function App() {
           <>
             {artist.tracks.length > 0 && (
               <Section title="Mais ouvidas" hint={`${artist.tracks.length} faixas`}>
-                <TrackList tracks={artist.tracks} onPlay={play} onArtist={openTrackArtist} />
+                <TrackList tracks={artist.tracks} onPlay={play} onArtist={openTrackArtist} onAlbum={openTrackAlbum} />
               </Section>
             )}
 
