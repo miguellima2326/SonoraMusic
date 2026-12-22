@@ -37,6 +37,10 @@ import {
   playlistTracks,
   playlists as fetchPlaylists,
   savedAlbums,
+  createPlaylist,
+  moveInPlaylist,
+  myUserId,
+  removeFromPlaylist,
   setLiked,
   likedState,
   showEpisodes,
@@ -761,6 +765,62 @@ export default function App() {
     }
   }, []);
 
+  const [myId, setMyId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!spotifyConnected()) return;
+    myUserId()
+      .then(setMyId)
+      .catch(() => undefined);
+  }, [spotifyTick]);
+
+  // Playlist aberta que dá para editar (sua ou colaborativa)
+  const openPlaylist =
+    album?.kind === "playlist" ? library.find((item) => item.id === album.data.id) : undefined;
+  const editable = Boolean(
+    openPlaylist && (openPlaylist.collaborative || (myId && openPlaylist.ownerId === myId)),
+  );
+
+  const removeTrack = async (track: Track, index: number) => {
+    if (!album || !track.uri || index < 0) return;
+    const id = album.data.id;
+    const before = album.tracks;
+    setAlbum({ ...album, tracks: before.filter((t) => t.uri !== track.uri) });
+    try {
+      await removeFromPlaylist(id, track.uri);
+      usePlayer.getState().setNotice(`Removida: ${track.title}`);
+      setSpotifyTick((tick) => tick + 1);
+    } catch (err: unknown) {
+      setAlbum((prev) => (prev && prev.data.id === id ? { ...prev, tracks: before } : prev));
+      setError(messageOf(err));
+    }
+  };
+
+  const reorderTracks = async (from: number, to: number) => {
+    if (!album) return;
+    const id = album.data.id;
+    const before = album.tracks;
+    const next = [...before];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    setAlbum({ ...album, tracks: next });
+    try {
+      await moveInPlaylist(id, from, to);
+    } catch (err: unknown) {
+      setAlbum((prev) => (prev && prev.data.id === id ? { ...prev, tracks: before } : prev));
+      setError(messageOf(err));
+    }
+  };
+
+  const createNewPlaylist = (name: string) => {
+    createPlaylist(name)
+      .then((created) => {
+        setSpotifyTick((tick) => tick + 1);
+        usePlayer.getState().setNotice(`Playlist “${created.title}” criada`);
+        void openSpotifyPlaylist(created);
+      })
+      .catch((err: unknown) => setError(messageOf(err)));
+  };
+
   const openTrackAlbum = useCallback(
     (track: Track) => {
       if (!track.albumId) return;
@@ -1128,7 +1188,14 @@ export default function App() {
             }
           />
         ) : (
-          <TrackList tracks={album.tracks} onPlay={play} onArtist={openTrackArtist} onAlbum={openTrackAlbum} />
+          <TrackList
+            tracks={album.tracks}
+            onPlay={play}
+            onArtist={openTrackArtist}
+            onAlbum={openTrackAlbum}
+            onRemove={editable ? (track, index) => void removeTrack(track, index) : undefined}
+            onReorder={editable ? (from, to) => void reorderTracks(from, to) : undefined}
+          />
         )}
       </>
     );
@@ -1232,6 +1299,7 @@ export default function App() {
         albums={libraryAlbums}
         onOpenAlbum={(item) => void openAlbum(item)}
         onOpenArtist={(item) => void openArtist({ ...item, genres: [] })}
+        onCreatePlaylist={createNewPlaylist}
         view={view}
         onNavigate={navigate}
         favoriteCount={favorites.length}

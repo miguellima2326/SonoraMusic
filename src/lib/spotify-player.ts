@@ -40,7 +40,8 @@ interface ApiPlaylist {
   id: string;
   name: string;
   images?: { url: string }[];
-  owner?: { display_name?: string };
+  owner?: { id?: string; display_name?: string };
+  collaborative?: boolean;
   tracks?: { total?: number };
   // Formato novo da Web API: playlists usam "items" em vez de "tracks".
   items?: { total?: number };
@@ -59,6 +60,8 @@ export interface SpotifyPlaylist {
   owner: string;
   artwork?: string;
   count: number;
+  ownerId?: string;
+  collaborative?: boolean;
 }
 
 export interface SpotifyAlbum {
@@ -185,6 +188,8 @@ function toPlaylist(playlist: ApiPlaylist): SpotifyPlaylist {
     owner: playlist.owner?.display_name ?? "Spotify",
     artwork: playlist.images?.[0]?.url,
     count: playlist.items?.total ?? playlist.tracks?.total ?? 0,
+    ownerId: playlist.owner?.id,
+    collaborative: playlist.collaborative,
   };
 }
 
@@ -593,4 +598,76 @@ export async function setSpotifyShuffle(enabled: boolean): Promise<void> {
 
 export async function setSpotifyRepeat(state: "off" | "context" | "track"): Promise<void> {
   await command(`/me/player/repeat?state=${state}`);
+}
+
+// ---------- edição de playlists ----------
+
+const WRITE_HINT =
+  "Para editar playlists, desconecte e conecte o Spotify de novo (permissão nova) em Configurações.";
+
+let myIdCache: string | null = null;
+
+export async function myUserId(): Promise<string> {
+  if (myIdCache) return myIdCache;
+  const me = await spotifyJson<{ id: string }>("/me");
+  if (!me?.id) throw new Error("Não consegui identificar sua conta do Spotify.");
+  myIdCache = me.id;
+  return me.id;
+}
+
+/** Playlists que dá para editar: as suas e as colaborativas. */
+export async function editablePlaylists(): Promise<SpotifyPlaylist[]> {
+  const [me, lists] = await Promise.all([myUserId(), playlists()]);
+  return lists.filter((list) => list.ownerId === me || list.collaborative);
+}
+
+/** Tenta o caminho novo (/items) e, se o Spotify não o conhecer, o antigo (/tracks). */
+async function writePlaylist(
+  id: string,
+  method: "POST" | "PUT" | "DELETE",
+  newBody: unknown,
+  oldBody: unknown,
+): Promise<void> {
+  const base = `/playlists/${encodeURIComponent(id)}`;
+  let res = await spotifyFetch(`${base}/items`, { method, body: JSON.stringify(newBody) });
+  if (res.status === 404 || res.status === 400) {
+    res = await spotifyFetch(`${base}/tracks`, { method, body: JSON.stringify(oldBody) });
+  }
+  if (res.status === 403) throw new Error(`O Spotify recusou a edição. ${WRITE_HINT}`);
+  if (!res.ok) throw new Error(await spotifyError(res));
+}
+
+export async function createPlaylist(name: string): Promise<SpotifyPlaylist> {
+  const body = JSON.stringify({ name, public: false, description: "Criada no Sonora" });
+  let res = await spotifyFetch("/me/playlists", { method: "POST", body });
+  if (res.status === 404 || res.status === 405) {
+    res = await spotifyFetch(`/users/${encodeURIComponent(await myUserId())}/playlists`, {
+      method: "POST",
+      body,
+    });
+  }
+  if (res.status === 403) throw new Error(`O Spotify recusou criar a playlist. ${WRITE_HINT}`);
+  if (!res.ok) throw new Error(await spotifyError(res));
+  const created = (await res.json()) as ApiPlaylist;
+  return toPlaylist(created);
+}
+
+export async function addToPlaylist(id: string, uris: string[]): Promise<void> {
+  await writePlaylist(id, "POST", { uris }, { uris });
+}
+
+export async function removeFromPlaylist(id: string, uri: string): Promise<void> {
+  await writePlaylist(id, "DELETE", { items: [{ uri }] }, { tracks: [{ uri }] });
+}
+
+/** Move a faixa da posição `from` para a posição `to` (índices da lista atual). */
+export async function moveInPlaylist(id: string, from: number, to: number): Promise<void> {
+  const insertBefore = to > from ? to + 1 : to;
+  const body = { range_start: from, insert_before: insertBefore, range_length: 1 };
+  await writePlaylist(id, "PUT", body, body);
+}
+
+export async function deletePlaylist(id: string): Promise<void> {
+  // "Excluir" no Spotify é deixar de seguir a playlist.
+  await setLiked(`spotify:playlist:${id}`, false);
 }

@@ -22,9 +22,13 @@ interface TrackListProps {
   playCounts?: Record<string, number>;
   onArtist?: (track: Track) => void;
   onAlbum?: (track: Track) => void;
+  /** Playlist editável: remover faixa e arrastar para reordenar. */
+  onRemove?: (track: Track, index: number) => void;
+  onReorder?: (from: number, to: number) => void;
 }
 
-export function TrackList({ tracks, onPlay, playCounts, onArtist, onAlbum }: TrackListProps) {
+export function TrackList({ tracks, onPlay, playCounts, onArtist, onAlbum, onRemove, onReorder }: TrackListProps) {
+  const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
   const currentId = usePlayer((state) => state.current()?.id);
   const playing = usePlayer((state) => state.playing);
   const favorites = usePlayer((state) => state.favorites);
@@ -62,7 +66,26 @@ export function TrackList({ tracks, onPlay, playCounts, onArtist, onAlbum }: Tra
         return (
           <div
             key={track.id}
-            className={`row ${isCurrent ? "active" : ""}`}
+            className={`row ${isCurrent ? "active" : ""} ${
+              drag?.from === index ? "dragging" : ""
+            } ${drag && drag.over === index && drag.from !== index ? (drag.from < index ? "drop-after" : "drop-before") : ""}`}
+            draggable={Boolean(onReorder)}
+            onDragStart={(event) => {
+              if (!onReorder) return;
+              event.dataTransfer.effectAllowed = "move";
+              setDrag({ from: index, over: index });
+            }}
+            onDragOver={(event) => {
+              if (!drag) return;
+              event.preventDefault();
+              if (drag.over !== index) setDrag({ ...drag, over: index });
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              if (drag && drag.from !== index) onReorder?.(drag.from, index);
+              setDrag(null);
+            }}
+            onDragEnd={() => setDrag(null)}
             onClick={() => onPlay(tracks, index)}
             onContextMenu={(event) => {
               event.preventDefault();
@@ -162,6 +185,11 @@ export function TrackList({ tracks, onPlay, playCounts, onArtist, onAlbum }: Tra
           onClose={() => setMenu(null)}
           onArtist={onArtist}
           onAlbum={onAlbum}
+          onRemove={
+            onRemove
+              ? (track) => onRemove(track, tracks.findIndex((t) => t.id === track.id))
+              : undefined
+          }
         />
       )}
     </div>

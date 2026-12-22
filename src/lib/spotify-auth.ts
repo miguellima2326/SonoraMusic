@@ -11,6 +11,8 @@ const SCOPES = [
   "user-library-read",
   "user-library-modify",
   "playlist-read-private",
+  "playlist-modify-private",
+  "playlist-modify-public",
   "user-top-read",
 ].join(" ");
 
