@@ -6,6 +6,7 @@ interface ApiTrack {
   id: string;
   uri: string;
   name: string;
+  type?: string;
   duration_ms: number;
   artists: { id?: string; name: string }[];
   album?: { id?: string; images?: { url: string }[] };
@@ -36,6 +37,15 @@ interface ApiPlaylist {
   images?: { url: string }[];
   owner?: { display_name?: string };
   tracks?: { total?: number };
+  // Formato novo da Web API: playlists usam "items" em vez de "tracks".
+  items?: { total?: number };
+}
+
+interface ApiPlaylistEntry {
+  // Formato novo (/playlists/{id}/items): o conteúdo vem em "item".
+  item?: (ApiTrack & { episode?: boolean; track?: boolean }) | null;
+  // Formato antigo (/playlists/{id}/tracks): o conteúdo vem em "track".
+  track?: ApiTrack | null;
 }
 
 export interface SpotifyPlaylist {
@@ -129,7 +139,7 @@ function toPlaylist(playlist: ApiPlaylist): SpotifyPlaylist {
     title: playlist.name,
     owner: playlist.owner?.display_name ?? "Spotify",
     artwork: playlist.images?.[0]?.url,
-    count: playlist.tracks?.total ?? 0,
+    count: playlist.items?.total ?? playlist.tracks?.total ?? 0,
   };
 }
 
@@ -140,9 +150,12 @@ async function command(path: string, method: "PUT" | "POST" = "PUT"): Promise<vo
 
 /* ---------- catálogo e biblioteca ---------- */
 
-export async function searchSpotifyTracks(query: string, limit = 30): Promise<Track[]> {
+// O Spotify recusa limit > 10 na busca e nos álbuns de artista (HTTP 400 "Invalid limit").
+const CATALOG_LIMIT = 10;
+
+export async function searchSpotifyTracks(query: string, limit = CATALOG_LIMIT): Promise<Track[]> {
   const json = await spotifyJson<{ tracks?: { items?: (ApiTrack | null)[] } }>(
-    `/search?q=${encodeURIComponent(query)}&type=track&limit=${limit}`,
+    `/search?q=${encodeURIComponent(query)}&type=track&limit=${Math.min(limit, CATALOG_LIMIT)}`,
   );
   return (json?.tracks?.items ?? [])
     .filter((item): item is ApiTrack => Boolean(item))
@@ -155,7 +168,9 @@ export async function searchAll(query: string): Promise<SearchAllResult> {
     albums?: { items?: (ApiAlbum | null)[] };
     playlists?: { items?: (ApiPlaylist | null)[] };
     artists?: { items?: (ApiArtist | null)[] };
-  }>(`/search?q=${encodeURIComponent(query)}&type=track,album,playlist,artist&limit=24`);
+  }>(
+    `/search?q=${encodeURIComponent(query)}&type=track,album,playlist,artist&limit=${CATALOG_LIMIT}`,
+  );
 
   return {
     tracks: (json?.tracks?.items ?? [])
@@ -179,16 +194,33 @@ export async function getArtist(id: string): Promise<SpotifyArtist> {
   return toArtist(json);
 }
 
-export async function artistTopTracks(id: string): Promise<Track[]> {
-  const json = await spotifyJson<{ tracks?: ApiTrack[] }>(
-    `/artists/${encodeURIComponent(id)}/top-tracks`,
-  );
-  return (json?.tracks ?? []).map((item) => toTrack(item));
+export async function artistTopTracks(id: string, artistName?: string): Promise<Track[]> {
+  try {
+    const json = await spotifyJson<{ tracks?: ApiTrack[] }>(
+      `/artists/${encodeURIComponent(id)}/top-tracks`,
+    );
+    return (json?.tracks ?? []).map((item) => toTrack(item));
+  } catch (err) {
+    // A Web API passou a responder 403 nesse endpoint para alguns apps.
+    // Fallback: busca as músicas mais populares do artista pelo catálogo.
+    if (!artistName) throw err;
+    const json = await spotifyJson<{ tracks?: { items?: (ApiTrack | null)[] } }>(
+      `/search?q=${encodeURIComponent(`artist:${artistName}`)}&type=track&limit=${CATALOG_LIMIT}`,
+    );
+    const tracks = (json?.tracks?.items ?? [])
+      .filter((item): item is ApiTrack => Boolean(item))
+      .map((item) => toTrack(item));
+    const byArtist = tracks.filter((track) => {
+      const raw = (json?.tracks?.items ?? []).find((item) => item && item.uri === track.uri);
+      return raw?.artists?.some((artist) => artist.id === id) ?? false;
+    });
+    return byArtist.length > 0 ? byArtist : tracks;
+  }
 }
 
 export async function artistAlbums(id: string): Promise<SpotifyAlbum[]> {
   const json = await spotifyJson<{ items?: ApiAlbum[] }>(
-    `/artists/${encodeURIComponent(id)}/albums?include_groups=album,single&limit=24`,
+    `/artists/${encodeURIComponent(id)}/albums?include_groups=album,single&limit=${CATALOG_LIMIT}`,
   );
   return (json?.items ?? []).map(toAlbum);
 }
@@ -254,12 +286,29 @@ export async function getPlaylist(id: string): Promise<SpotifyPlaylist> {
   return toPlaylist(json);
 }
 
+function playlistEntryTrack(entry: ApiPlaylistEntry | null): ApiTrack | null {
+  if (!entry) return null;
+  const item = entry.item ?? entry.track ?? null;
+  if (!item) return null;
+  const extra = item as ApiTrack & { episode?: boolean; track?: boolean };
+  if (extra.episode === true || extra.type === "episode") return null;
+  return item;
+}
+
 export async function playlistTracks(id: string): Promise<Track[]> {
-  const json = await spotifyJson<{ items?: { track: ApiTrack | null }[] }>(
-    `/playlists/${encodeURIComponent(id)}/tracks?limit=100`,
-  );
+  // O endpoint /tracks foi substituído por /items (o antigo retorna 403).
+  let json: { items?: (ApiPlaylistEntry | null)[] } | null;
+  try {
+    json = await spotifyJson<{ items?: (ApiPlaylistEntry | null)[] }>(
+      `/playlists/${encodeURIComponent(id)}/items?limit=100`,
+    );
+  } catch {
+    json = await spotifyJson<{ items?: (ApiPlaylistEntry | null)[] }>(
+      `/playlists/${encodeURIComponent(id)}/tracks?limit=100`,
+    );
+  }
   return (json?.items ?? [])
-    .map((item) => item.track)
+    .map(playlistEntryTrack)
     .filter((track): track is ApiTrack => Boolean(track))
     .map((track) => toTrack(track));
 }

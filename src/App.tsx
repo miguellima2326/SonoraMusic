@@ -488,7 +488,7 @@ export default function App() {
     try {
       const [data, tracks, albums] = await Promise.all([
         getArtist(item.id),
-        artistTopTracks(item.id),
+        artistTopTracks(item.id, item.name),
         artistAlbums(item.id),
       ]);
       setArtist({ data, tracks, albums, loading: false });
