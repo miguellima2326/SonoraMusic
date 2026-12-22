@@ -3,6 +3,7 @@ import { CardGrid } from "./components/CardGrid";
 import { Cover } from "./components/Cover";
 import { CloseIcon, PlayIcon, SearchIcon } from "./components/Icons";
 import { LyricsPanel } from "./components/LyricsPanel";
+import { NowPlaying } from "./components/NowPlaying";
 import { PlayerBar } from "./components/PlayerBar";
 import { QueuePanel } from "./components/QueuePanel";
 import { Loader, Section } from "./components/Section";
@@ -13,7 +14,10 @@ import { TrackList } from "./components/TrackList";
 import { applyAccent, extractAccent } from "./lib/accent";
 import { audio } from "./lib/audio";
 import {
+  artistAlbums,
+  artistTopTracks,
   getAlbum,
+  getArtist,
   getPlaylist,
   getTrack,
   playlistTracks,
@@ -21,16 +25,30 @@ import {
   topTracks,
   type SearchAllResult,
   type SpotifyAlbum,
+  type SpotifyArtist,
   type SpotifyPlaylist,
 } from "./lib/spotify-player";
 import { spotifyConnected } from "./providers/spotify";
 import { usePlayer } from "./store/player";
-import { useSettings } from "./store/settings";
+import { useSettings, type TopRange } from "./store/settings";
 import type { Album, Track } from "./types";
 
-export type ViewKind = "home" | "search" | "favorites" | "album" | "spotify" | "settings";
+export type ViewKind =
+  | "home"
+  | "search"
+  | "favorites"
+  | "album"
+  | "artist"
+  | "spotify"
+  | "settings";
 
-const EMPTY_RESULTS: SearchAllResult = { tracks: [], albums: [], playlists: [] };
+const EMPTY_RESULTS: SearchAllResult = { tracks: [], albums: [], playlists: [], artists: [] };
+
+const TOP_RANGES: { value: TopRange; label: string }[] = [
+  { value: "short_term", label: "4 semanas" },
+  { value: "medium_term", label: "6 meses" },
+  { value: "long_term", label: "Desde sempre" },
+];
 const OPEN_LINK_RE =
   /(?:open\.spotify\.com\/(?:intl-[a-z-]+\/)?|spotify:)(track|album|playlist)[/:]([A-Za-z0-9]+)/i;
 
@@ -45,6 +63,13 @@ interface AlbumViewState {
   loading: boolean;
 }
 
+interface ArtistViewState {
+  data: SpotifyArtist;
+  tracks: Track[];
+  albums: SpotifyAlbum[];
+  loading: boolean;
+}
+
 export default function App() {
   const [view, setView] = useState<ViewKind>("home");
   const [query, setQuery] = useState("");
@@ -54,16 +79,21 @@ export default function App() {
   const [topLoading, setTopLoading] = useState(true);
   const [spotifyTick, setSpotifyTick] = useState(0);
   const [album, setAlbum] = useState<AlbumViewState | null>(null);
+  const [artist, setArtist] = useState<ArtistViewState | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const favorites = usePlayer((state) => state.favorites);
   const storeError = usePlayer((state) => state.error);
+  const storeNotice = usePlayer((state) => state.notice);
 
   const theme = useSettings((state) => state.theme);
   const accent = useSettings((state) => state.accent);
   const accentFromArt = useSettings((state) => state.accentFromArt);
   const lyricsOpen = useSettings((state) => state.lyricsOpen);
   const queueOpen = useSettings((state) => state.queueOpen);
+  const nowPlayingOpen = useSettings((state) => state.nowPlayingOpen);
+  const topRange = useSettings((state) => state.topRange);
+  const sleepTimerEndsAt = useSettings((state) => state.sleepTimerEndsAt);
   const searchHistory = useSettings((state) => state.searchHistory);
   const currentArtwork = usePlayer((state) =>
     state.index >= 0 ? state.queue[state.index]?.artwork : undefined,
@@ -110,7 +140,7 @@ export default function App() {
     let alive = true;
     setTopLoading(true);
 
-    topTracks(30)
+    topTracks(30, topRange)
       .then((tracks) => {
         if (alive) setTop(tracks);
       })
@@ -124,7 +154,7 @@ export default function App() {
     return () => {
       alive = false;
     };
-  }, [spotifyTick]);
+  }, [spotifyTick, topRange]);
 
   // Busca no catálogo do Spotify, com debounce
   useEffect(() => {
@@ -146,7 +176,8 @@ export default function App() {
           if (
             result.tracks.length > 0 ||
             result.albums.length > 0 ||
-            result.playlists.length > 0
+            result.playlists.length > 0 ||
+            result.artists.length > 0
           ) {
             useSettings.getState().addSearchHistory(term);
           }
@@ -164,6 +195,33 @@ export default function App() {
       window.clearTimeout(timer);
     };
   }, [query, spotifyTick]);
+
+  // Timer de sono: pausa a reprodução quando o tempo acabar
+  useEffect(() => {
+    if (!sleepTimerEndsAt) return;
+
+    const finish = () => {
+      useSettings.getState().setSleepTimer(null);
+      if (usePlayer.getState().playing) usePlayer.getState().toggle();
+      usePlayer.getState().setNotice("Timer de sono encerrado: reprodução pausada.");
+    };
+
+    const remaining = sleepTimerEndsAt - Date.now();
+    if (remaining <= 0) {
+      finish();
+      return;
+    }
+
+    const timer = window.setTimeout(finish, remaining);
+    return () => window.clearTimeout(timer);
+  }, [sleepTimerEndsAt]);
+
+  // Aviso temporário
+  useEffect(() => {
+    if (!storeNotice) return;
+    const timer = window.setTimeout(() => usePlayer.getState().setNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [storeNotice]);
 
   // Ponte entre o elemento <audio> (favoritas antigas locais) e o estado global
   useEffect(() => {
@@ -283,6 +341,7 @@ export default function App() {
           break;
         case "Escape":
           settings.closePanels();
+          settings.closeNowPlaying();
           break;
         default:
           break;
@@ -337,6 +396,24 @@ export default function App() {
       setAlbum({ data: loaded, kind: "album", tracks: result.tracks, loading: false });
     } catch (err: unknown) {
       setAlbum({ data, kind: "album", tracks: [], loading: false });
+      setError(messageOf(err));
+    }
+  }, []);
+
+  const openArtist = useCallback(async (item: SpotifyArtist) => {
+    setView("artist");
+    setError(null);
+    setArtist({ data: item, tracks: [], albums: [], loading: true });
+
+    try {
+      const [data, tracks, albums] = await Promise.all([
+        getArtist(item.id),
+        artistTopTracks(item.id),
+        artistAlbums(item.id),
+      ]);
+      setArtist({ data, tracks, albums, loading: false });
+    } catch (err: unknown) {
+      setArtist({ data: item, tracks: [], albums: [], loading: false });
       setError(messageOf(err));
     }
   }, []);
@@ -422,10 +499,27 @@ export default function App() {
             </button>
           </section>
 
+          <div className="range-row">
+            <div className="segmented range-tabs" role="tablist" aria-label="Período do top">
+              {TOP_RANGES.map((range) => (
+                <button
+                  key={range.value}
+                  className={topRange === range.value ? "active" : ""}
+                  onClick={() => useSettings.getState().setTopRange(range.value)}
+                >
+                  {range.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {topLoading ? (
             <Loader label="Carregando seu top…" />
           ) : top.length > 0 ? (
-            <Section title="Seu top do mês" hint={`${top.length} faixas`}>
+            <Section
+              title={`Seu top · ${TOP_RANGES.find((range) => range.value === topRange)?.label ?? ""}`}
+              hint={`${top.length} faixas`}
+            >
               <CardGrid tracks={top} onPlay={play} />
             </Section>
           ) : (
@@ -467,7 +561,8 @@ export default function App() {
     } else if (
       results.tracks.length === 0 &&
       results.albums.length === 0 &&
-      results.playlists.length === 0
+      results.playlists.length === 0 &&
+      results.artists.length === 0
     ) {
       body = <div className="empty">Nada encontrado para “{term}”.</div>;
     } else {
@@ -476,6 +571,28 @@ export default function App() {
           {results.tracks.length > 0 && (
             <Section title="Músicas" hint={`${results.tracks.length} no Spotify`}>
               <TrackList tracks={results.tracks} onPlay={play} />
+            </Section>
+          )}
+
+          {results.artists.length > 0 && (
+            <Section title="Artistas" hint={`${results.artists.length} no Spotify`}>
+              <div className="grid">
+                {results.artists.map((item) => (
+                  <button
+                    key={item.id}
+                    className="card artist-card"
+                    onClick={() => void openArtist(item)}
+                  >
+                    <Cover src={item.image} alt={item.name} iconSize={26} />
+                    <strong>{item.name}</strong>
+                    <small>
+                      {item.followers
+                        ? `${item.followers.toLocaleString("pt-BR")} seguidores`
+                        : "Artista"}
+                    </small>
+                  </button>
+                ))}
+              </div>
             </Section>
           )}
 
@@ -566,6 +683,71 @@ export default function App() {
       </>
     );
   }
+ else if (view === "artist" && artist) {
+    const total = artist.data.followers;
+    body = (
+      <>
+        <div className="album-head">
+          <Cover
+            src={artist.data.image}
+            alt={artist.data.name}
+            iconSize={44}
+            className="artist-cover"
+          />
+          <div>
+            <span className="pill">Spotify · Artista</span>
+            <h2>{artist.data.name}</h2>
+            <p>
+              {total ? `${total.toLocaleString("pt-BR")} seguidores` : "Artista"}
+              {artist.data.genres.length > 0
+                ? ` · ${artist.data.genres.slice(0, 3).join(", ")}`
+                : ""}
+            </p>
+            <button
+              className="primary"
+              disabled={artist.tracks.length === 0}
+              onClick={() => artist.tracks.length > 0 && play(artist.tracks, 0)}
+            >
+              <PlayIcon size={17} /> Tocar mais ouvidas
+            </button>
+          </div>
+        </div>
+
+        {artist.loading ? (
+          <Loader label="Abrindo artista…" />
+        ) : (
+          <>
+            {artist.tracks.length > 0 && (
+              <Section title="Mais ouvidas" hint={`${artist.tracks.length} faixas`}>
+                <TrackList tracks={artist.tracks} onPlay={play} />
+              </Section>
+            )}
+
+            {artist.albums.length > 0 && (
+              <Section title="Álbuns e singles" hint={`${artist.albums.length} no Spotify`}>
+                <div className="grid">
+                  {artist.albums.map((item) => (
+                    <button
+                      key={item.id}
+                      className="card"
+                      onClick={() => void openAlbum(item)}
+                    >
+                      <Cover src={item.artwork} alt={item.title} iconSize={26} />
+                      <strong>{item.title}</strong>
+                      <small>
+                        {item.year ? `${item.year} · ` : ""}
+                        {item.artist}
+                      </small>
+                    </button>
+                  ))}
+                </div>
+              </Section>
+            )}
+          </>
+        )}
+      </>
+    );
+  }
 
   return (
     <div className="app">
@@ -583,7 +765,6 @@ export default function App() {
                 const value = event.target.value;
                 setQuery(value);
                 if (value.trim()) setView("search");
-                else if (view === "search") setView("search");
               }}
             />
             {query && (
@@ -605,12 +786,14 @@ export default function App() {
               {shownError}
             </div>
           )}
+          {storeNotice && <div className="toast">{storeNotice}</div>}
           {body}
         </div>
       </main>
 
       {lyricsOpen && <LyricsPanel />}
       {queueOpen && <QueuePanel />}
+      {nowPlayingOpen && <NowPlaying />}
 
       <PlayerBar />
     </div>

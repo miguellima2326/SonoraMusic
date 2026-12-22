@@ -62,6 +62,7 @@ interface PlayerState {
   buffering: boolean;
   favorites: Track[];
   error: string | null;
+  notice: string | null;
 
   current(): Track | undefined;
   playQueue(tracks: Track[], startIndex?: number): void;
@@ -78,6 +79,7 @@ interface PlayerState {
   setBuffering(buffering: boolean): void;
   setPlaying(playing: boolean): void;
   setError(error: string | null): void;
+  setNotice(notice: string | null): void;
   toggleFavorite(track: Track): void;
   isFavorite(id: string): boolean;
   clearFavorites(): void;
@@ -174,6 +176,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   buffering: false,
   favorites: loadFavorites(),
   error: null,
+  notice: null,
 
   current() {
     const { queue, index } = get();
@@ -437,6 +440,10 @@ export const usePlayer = create<PlayerState>((set, get) => ({
 
   setError(error) {
     set({ error });
+  },
+
+  setNotice(notice) {
+    set({ notice });
   },
 
   toggleFavorite(track) {

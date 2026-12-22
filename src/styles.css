@@ -1602,3 +1602,240 @@ input[type="range"]:disabled {
     box-shadow: -20px 0 60px -20px rgba(0, 0, 0, 0.6);
   }
 }
+
+/* ---------- tela de reprodução + espectro ---------- */
+
+.now-open {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  border-radius: 10px;
+  padding: 2px;
+  transition: background 0.15s;
+}
+
+.now-open:hover {
+  background: var(--hover);
+}
+
+.now-open:hover .cover {
+  transform: scale(1.04);
+}
+
+.now-open .cover {
+  transition: transform 0.15s;
+}
+
+.now-playing {
+  position: fixed;
+  inset: 0 0 var(--player-h) 0;
+  z-index: 19;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  color: #f1eefb;
+}
+
+.np-backdrop {
+  position: absolute;
+  inset: -12%;
+  background-size: cover;
+  background-position: center;
+  filter: blur(70px) saturate(1.4) brightness(0.5);
+  transform: scale(1.08);
+  opacity: 0.85;
+}
+
+.np-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(900px 500px at 50% 42%, transparent 0%, rgba(6, 5, 12, 0.55) 100%),
+    linear-gradient(180deg, rgba(6, 5, 12, 0.35), rgba(6, 5, 12, 0.72));
+}
+
+.np-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 28px 0;
+}
+
+.np-head .pill {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.np-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.np-head .icon-btn {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.np-head .icon-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.np-sleep-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.np-sleep-options .ghost,
+.np-head .ghost {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.np-sleep-options .ghost:hover,
+.np-head .ghost:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.np-content {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 12px 40px 26px;
+  text-align: center;
+}
+
+.np-cover {
+  width: min(240px, 30vh);
+  height: min(240px, 30vh);
+  border-radius: 20px;
+  box-shadow: 0 34px 80px -30px rgba(0, 0, 0, 0.85);
+}
+
+.np-info h2 {
+  margin: 0;
+  font-size: clamp(22px, 2.6vw, 34px);
+  letter-spacing: -0.5px;
+  line-height: 1.15;
+  color: #fff;
+}
+
+.np-info p {
+  margin: 6px 0 0;
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.np-spectrum-wrap {
+  position: relative;
+  width: min(820px, 82vw);
+  height: clamp(110px, 20vh, 200px);
+}
+
+.np-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.np-spectrum-error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.7);
+  text-align: center;
+  padding: 0 20px;
+  line-height: 1.5;
+}
+
+.np-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(680px, 78vw);
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.7);
+  font-variant-numeric: tabular-nums;
+}
+
+.np-progress span {
+  min-width: 38px;
+}
+
+.np-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+
+.np-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+
+/* ---------- top: abas de período ---------- */
+
+.range-row {
+  display: flex;
+  margin: 0 0 18px;
+}
+
+/* ---------- artista ---------- */
+
+.artist-card .cover {
+  border-radius: 50%;
+}
+
+.artist-cover {
+  border-radius: 50% !important;
+}
+
+/* ---------- toast ---------- */
+
+.toast {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* ---------- aviso com botão ---------- */
+
+.notice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.notice-row .ghost {
+  flex: none;
+}

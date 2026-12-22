@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { formatTime } from "../lib/format";
 import { loadAuth, logout } from "../lib/spotify-auth";
 import { getDevices, type SpotifyDevice } from "../lib/spotify-player";
 import { usePlayer } from "../store/player";
@@ -68,6 +69,7 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
   const accentFromArt = useSettings((state) => state.accentFromArt);
   const compactRows = useSettings((state) => state.compactRows);
   const preferredDeviceId = useSettings((state) => state.preferredDeviceId);
+  const sleepTimerEndsAt = useSettings((state) => state.sleepTimerEndsAt);
   const searchHistory = useSettings((state) => state.searchHistory);
   const recent = useSettings((state) => state.recent);
 
@@ -76,12 +78,14 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
   const setAccentFromArt = useSettings((state) => state.setAccentFromArt);
   const setCompactRows = useSettings((state) => state.setCompactRows);
   const setPreferredDevice = useSettings((state) => state.setPreferredDevice);
+  const setSleepTimer = useSettings((state) => state.setSleepTimer);
   const clearSearchHistory = useSettings((state) => state.clearSearchHistory);
   const clearRecent = useSettings((state) => state.clearRecent);
 
   const favorites = usePlayer((state) => state.favorites);
   const clearFavorites = usePlayer((state) => state.clearFavorites);
 
+  const [sleepNow, setSleepNow] = useState(() => Date.now());
   const [auth, setAuth] = useState(() => loadAuth());
   const [devices, setDevices] = useState<SpotifyDevice[]>([]);
   const [devicesError, setDevicesError] = useState<string | null>(null);
@@ -106,6 +110,17 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
   useEffect(() => {
     void refreshDevices();
   }, [refreshDevices]);
+
+  useEffect(() => {
+    if (!sleepTimerEndsAt) return;
+    setSleepNow(Date.now());
+    const timer = window.setInterval(() => setSleepNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [sleepTimerEndsAt]);
+
+  const sleepLeft = sleepTimerEndsAt
+    ? Math.max(0, Math.ceil((sleepTimerEndsAt - sleepNow) / 1000))
+    : 0;
 
   const disconnect = () => {
     logout();
@@ -217,13 +232,43 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
           </div>
         </div>
 
+        <div className="set-row">
+          <div>
+            <strong>Timer de sono</strong>
+            <span>
+              {sleepLeft > 0
+                ? `A reprodução será pausada em ${formatTime(sleepLeft)}`
+                : "Pausa a reprodução depois de um tempo"}
+            </span>
+          </div>
+          <div className="device-select">
+            {sleepTimerEndsAt ? (
+              <button className="ghost" onClick={() => setSleepTimer(null)}>
+                Cancelar
+              </button>
+            ) : (
+              [15, 30, 60].map((minutes) => (
+                <button
+                  key={minutes}
+                  className="ghost"
+                  onClick={() => setSleepTimer(minutes)}
+                >
+                  {minutes} min
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+
         {!auth && (
           <p className="set-note">Conecte o Spotify para escolher um dispositivo.</p>
         )}
         {devicesError && <p className="set-note warn">{devicesError}</p>}
         <p className="set-note">
           Qualidade do áudio, equalização e emparelhamento são definidos no próprio app do
-          Spotify — o Sonora controla a reprodução via Spotify Connect.
+          Spotify — o Sonora controla a reprodução via Spotify Connect. O visualizador de
+          espectro (tela de reprodução) captura o áudio do sistema via PipeWire ou PulseAudio
+          e calcula as bandas em tempo real.
         </p>
       </section>
 

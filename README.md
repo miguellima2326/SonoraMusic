@@ -75,7 +75,7 @@ Os artefatos saem em `src-tauri/target/release/bundle/`:
 | `M` | Silenciar |
 | `L` | Letras (painel lateral) |
 | `Q` | Fila (painel lateral) |
-| `Esc` | Fechar painéis |
+| `Esc` | Fechar painéis / tela de reprodução |
 
 ## Configurações e recursos (inspirados no Spotifast)
 
@@ -88,8 +88,15 @@ Os artefatos saem em `src-tauri/target/release/bundle/`:
   fila.
 - **Seletor de dispositivo** Spotify Connect no player.
 - **Busca** em músicas, álbuns e playlists, com histórico de buscas recentes.
-- **Biblioteca**: top do mês, tocadas recentemente, curtidas, playlists e abertura de links
-  do Spotify (`open.spotify.com/...` ou `spotify:...`).
+- **Biblioteca**: top por período (4 semanas, 6 meses ou desde sempre), tocadas
+  recentemente, curtidas, playlists e abertura de links do Spotify (`open.spotify.com/...`
+  ou `spotify:...`).
+- **Tela de reprodução** (clique na capa do player ou no botão de expandir): capa grande,
+  progresso, **visualizador de espectro** em tempo real e **timer de sono** (15/30/60 min).
+  O espectro captura o áudio que está tocando neste computador pelo monitor do PipeWire
+  (`pw-cat`) ou PulseAudio (`parec`) e calcula as bandas com FFT no Rust — não funciona
+  quando o som sai só em outro aparelho (celular, por exemplo).
+- **Artistas**: a busca também traz artistas, com página de mais ouvidas e álbuns/singles.
 - Preferências, histórico e favoritas ficam no `localStorage`; não há backend.
 
 ## Arquitetura

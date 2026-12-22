@@ -7,6 +7,7 @@ import { useSettings } from "../store/settings";
 import { Cover } from "./Cover";
 import {
   DeviceIcon,
+  ExpandIcon,
   HeartIcon,
   LyricsIcon,
   MuteIcon,
@@ -49,6 +50,8 @@ export function PlayerBar() {
   const queueOpen = useSettings((state) => state.queueOpen);
   const toggleLyrics = useSettings((state) => state.toggleLyrics);
   const toggleQueue = useSettings((state) => state.toggleQueue);
+  const toggleNowPlaying = useSettings((state) => state.toggleNowPlaying);
+  const nowPlayingOpen = useSettings((state) => state.nowPlayingOpen);
   const setPreferredDevice = useSettings((state) => state.setPreferredDevice);
 
   const [deviceMenu, setDeviceMenu] = useState(false);
@@ -110,11 +113,17 @@ export function PlayerBar() {
       <div className="now">
         {track ? (
           <>
-            <Cover src={track.artwork} alt={track.title} iconSize={18} />
-            <div className="now-text">
-              <strong>{track.title}</strong>
-              <span>{track.artist}</span>
-            </div>
+            <button
+              className="now-open"
+              onClick={toggleNowPlaying}
+              title="Abrir tela de reprodução e visualizador"
+            >
+              <Cover src={track.artwork} alt={track.title} iconSize={18} />
+              <div className="now-text">
+                <strong>{track.title}</strong>
+                <span>{track.artist}</span>
+              </div>
+            </button>
             <button
               className={`icon-btn ${isFavorite ? "on" : ""}`}
               onClick={() => toggleFavorite(track)}
@@ -178,6 +187,14 @@ export function PlayerBar() {
       </div>
 
       <div className="extras">
+        <button
+          className={`icon-btn ${nowPlayingOpen ? "on" : ""}`}
+          onClick={toggleNowPlaying}
+          aria-label="Tela de reprodução"
+          title="Tela de reprodução / visualizador"
+        >
+          <ExpandIcon size={17} />
+        </button>
         <button
           className={`icon-btn ${queueOpen ? "on" : ""}`}
           onClick={toggleQueue}

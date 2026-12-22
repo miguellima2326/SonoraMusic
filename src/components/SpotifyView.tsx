@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { openExternal } from "../lib/open";
 import {
   isConnected,
   loginWithClientId,
@@ -172,10 +173,18 @@ export function SpotifyView({
       </div>
 
       {!hasAvailableDevice && (
-        <div className="notice">
-          Abra o <strong>player web do Spotify</strong> (open.spotify.com no Firefox) ou o app
-          desktop, dê play em qualquer música uma vez e volte aqui. O Sonora usa esse
-          dispositivo para tocar.
+        <div className="notice notice-row">
+          <span>
+            Nenhum dispositivo Spotify aberto ainda. Abra o{" "}
+            <strong>app desktop do Spotify</strong> ou o player web, dê play em algo uma vez
+            e o Sonora usa esse dispositivo para tocar.
+          </span>
+          <button
+            className="ghost"
+            onClick={() => void openExternal("https://open.spotify.com")}
+          >
+            Abrir Spotify Web
+          </button>
         </div>
       )}
 

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { Track } from "../types";
 
 export type ThemeMode = "dark" | "light" | "system";
+export type TopRange = "short_term" | "medium_term" | "long_term";
 
 const STORAGE_KEY = "sonora:settings";
 const HISTORY_LIMIT = 8;
@@ -22,6 +23,7 @@ interface PersistedSettings {
   accentFromArt: boolean;
   compactRows: boolean;
   preferredDeviceId: string | null;
+  topRange: TopRange;
   lyricsOpen: boolean;
   queueOpen: boolean;
   searchHistory: string[];
@@ -34,6 +36,7 @@ const DEFAULTS: PersistedSettings = {
   accentFromArt: false,
   compactRows: false,
   preferredDeviceId: null,
+  topRange: "short_term",
   lyricsOpen: false,
   queueOpen: false,
   searchHistory: [],
@@ -55,6 +58,12 @@ function load(): PersistedSettings {
       compactRows: Boolean(parsed.compactRows),
       preferredDeviceId:
         typeof parsed.preferredDeviceId === "string" ? parsed.preferredDeviceId : null,
+      topRange:
+        parsed.topRange === "short_term" ||
+        parsed.topRange === "medium_term" ||
+        parsed.topRange === "long_term"
+          ? parsed.topRange
+          : DEFAULTS.topRange,
       lyricsOpen: Boolean(parsed.lyricsOpen),
       queueOpen: Boolean(parsed.queueOpen),
       searchHistory: Array.isArray(parsed.searchHistory)
@@ -75,6 +84,7 @@ function persist(state: PersistedSettings) {
       accentFromArt: state.accentFromArt,
       compactRows: state.compactRows,
       preferredDeviceId: state.preferredDeviceId,
+      topRange: state.topRange,
       lyricsOpen: state.lyricsOpen,
       queueOpen: state.queueOpen,
       searchHistory: state.searchHistory,
@@ -87,11 +97,18 @@ function persist(state: PersistedSettings) {
 }
 
 interface SettingsState extends PersistedSettings {
+  nowPlayingOpen: boolean;
+  sleepTimerEndsAt: number | null;
+
   setTheme(theme: ThemeMode): void;
   setAccent(accent: string): void;
   setAccentFromArt(value: boolean): void;
   setCompactRows(value: boolean): void;
   setPreferredDevice(id: string | null): void;
+  setTopRange(range: TopRange): void;
+  toggleNowPlaying(): void;
+  closeNowPlaying(): void;
+  setSleepTimer(minutes: number | null): void;
   toggleLyrics(): void;
   toggleQueue(): void;
   closePanels(): void;
@@ -110,6 +127,8 @@ export const useSettings = create<SettingsState>((set, get) => {
 
   return {
     ...load(),
+    nowPlayingOpen: false,
+    sleepTimerEndsAt: null,
 
     setTheme(theme) {
       update({ theme });
@@ -129,6 +148,24 @@ export const useSettings = create<SettingsState>((set, get) => {
 
     setPreferredDevice(preferredDeviceId) {
       update({ preferredDeviceId });
+    },
+
+    setTopRange(topRange) {
+      update({ topRange });
+    },
+
+    toggleNowPlaying() {
+      set({ nowPlayingOpen: !get().nowPlayingOpen });
+    },
+
+    closeNowPlaying() {
+      set({ nowPlayingOpen: false });
+    },
+
+    setSleepTimer(minutes) {
+      set({
+        sleepTimerEndsAt: minutes === null ? null : Date.now() + minutes * 60_000,
+      });
     },
 
     toggleLyrics() {

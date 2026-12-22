@@ -22,6 +22,14 @@ interface ApiAlbum {
   tracks?: { items?: ApiTrack[] };
 }
 
+interface ApiArtist {
+  id: string;
+  name: string;
+  images?: { url: string }[];
+  genres?: string[];
+  followers?: { total?: number };
+}
+
 interface ApiPlaylist {
   id: string;
   name: string;
@@ -46,6 +54,14 @@ export interface SpotifyAlbum {
   year?: string;
 }
 
+export interface SpotifyArtist {
+  id: string;
+  name: string;
+  image?: string;
+  genres: string[];
+  followers?: number;
+}
+
 export interface SpotifyDevice {
   id: string | null;
   name: string;
@@ -67,6 +83,7 @@ export interface SearchAllResult {
   tracks: Track[];
   albums: SpotifyAlbum[];
   playlists: SpotifyPlaylist[];
+  artists: SpotifyArtist[];
 }
 
 function toTrack(track: ApiTrack, artworkOverride?: string): Track {
@@ -91,6 +108,16 @@ function toAlbum(album: ApiAlbum): SpotifyAlbum {
     artist: album.artists?.map((artist) => artist.name).join(", ") || "Spotify",
     artwork: album.images?.[0]?.url,
     year: album.release_date?.slice(0, 4),
+  };
+}
+
+function toArtist(artist: ApiArtist): SpotifyArtist {
+  return {
+    id: artist.id,
+    name: artist.name,
+    image: artist.images?.[0]?.url,
+    genres: artist.genres ?? [],
+    followers: artist.followers?.total,
   };
 }
 
@@ -125,7 +152,8 @@ export async function searchAll(query: string): Promise<SearchAllResult> {
     tracks?: { items?: (ApiTrack | null)[] };
     albums?: { items?: (ApiAlbum | null)[] };
     playlists?: { items?: (ApiPlaylist | null)[] };
-  }>(`/search?q=${encodeURIComponent(query)}&type=track,album,playlist&limit=24`);
+    artists?: { items?: (ApiArtist | null)[] };
+  }>(`/search?q=${encodeURIComponent(query)}&type=track,album,playlist,artist&limit=24`);
 
   return {
     tracks: (json?.tracks?.items ?? [])
@@ -137,7 +165,30 @@ export async function searchAll(query: string): Promise<SearchAllResult> {
     playlists: (json?.playlists?.items ?? [])
       .filter((item): item is ApiPlaylist => Boolean(item))
       .map(toPlaylist),
+    artists: (json?.artists?.items ?? [])
+      .filter((item): item is ApiArtist => Boolean(item))
+      .map(toArtist),
   };
+}
+
+export async function getArtist(id: string): Promise<SpotifyArtist> {
+  const json = await spotifyJson<ApiArtist>(`/artists/${encodeURIComponent(id)}`);
+  if (!json) throw new Error("Artista não encontrado no Spotify.");
+  return toArtist(json);
+}
+
+export async function artistTopTracks(id: string): Promise<Track[]> {
+  const json = await spotifyJson<{ tracks?: ApiTrack[] }>(
+    `/artists/${encodeURIComponent(id)}/top-tracks`,
+  );
+  return (json?.tracks ?? []).map((item) => toTrack(item));
+}
+
+export async function artistAlbums(id: string): Promise<SpotifyAlbum[]> {
+  const json = await spotifyJson<{ items?: ApiAlbum[] }>(
+    `/artists/${encodeURIComponent(id)}/albums?include_groups=album,single&limit=24`,
+  );
+  return (json?.items ?? []).map(toAlbum);
 }
 
 export async function getTrack(id: string): Promise<Track> {
@@ -158,9 +209,12 @@ export async function getAlbum(
   return { album, tracks };
 }
 
-export async function topTracks(limit = 30): Promise<Track[]> {
+export async function topTracks(
+  limit = 30,
+  range: "short_term" | "medium_term" | "long_term" = "short_term",
+): Promise<Track[]> {
   const json = await spotifyJson<{ items?: ApiTrack[] }>(
-    `/me/top/tracks?limit=${limit}&time_range=short_term`,
+    `/me/top/tracks?limit=${limit}&time_range=${range}`,
   );
   return (json?.items ?? []).map((item) => toTrack(item));
 }

@@ -3,7 +3,11 @@
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Emitter, Manager, State};
 
 fn url_decode(input: &str) -> String {
     let bytes = input.as_bytes();
@@ -149,6 +153,238 @@ async fn spotify_callback(port: u16, expected_state: String) -> Result<String, S
     .map_err(|e| e.to_string())?
 }
 
+
+/* ---------- espectro de áudio (captura o monitor do sistema) ---------- */
+
+struct SpectrumState {
+    child: Mutex<Option<Child>>,
+}
+
+const FFT_N: usize = 4096;
+const SAMPLE_RATE: f32 = 44100.0;
+const BANDS: usize = 32;
+
+/// FFT radix-2 iterativa (Cooley-Tukey), sem dependências externas.
+fn fft(re: &mut [f32], im: &mut [f32]) {
+    let n = re.len();
+
+    let mut j = 0usize;
+    for i in 1..n {
+        let mut bit = n >> 1;
+        while j & bit != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j ^= bit;
+        if i < j {
+            re.swap(i, j);
+            im.swap(i, j);
+        }
+    }
+
+    let mut len = 2usize;
+    while len <= n {
+        let ang = -2.0 * std::f32::consts::PI / len as f32;
+        let (wlen_im, wlen_re) = ang.sin_cos();
+
+        let mut i = 0usize;
+        while i < n {
+            let mut cur_re = 1.0f32;
+            let mut cur_im = 0.0f32;
+            for k in 0..len / 2 {
+                let u_re = re[i + k];
+                let u_im = im[i + k];
+                let v_re =
+                    re[i + k + len / 2] * cur_re - im[i + k + len / 2] * cur_im;
+                let v_im =
+                    re[i + k + len / 2] * cur_im + im[i + k + len / 2] * cur_re;
+                re[i + k] = u_re + v_re;
+                im[i + k] = u_im + v_im;
+                re[i + k + len / 2] = u_re - v_re;
+                im[i + k + len / 2] = u_im - v_im;
+
+                let next_re = cur_re * wlen_re - cur_im * wlen_im;
+                cur_im = cur_re * wlen_im + cur_im * wlen_re;
+                cur_re = next_re;
+            }
+            i += len;
+        }
+        len <<= 1;
+    }
+}
+
+/// 32 bandas logarítmicas (35 Hz a 16 kHz) com decaimento suave.
+fn compute_bands(
+    samples: &[f32],
+    prev: &mut [f32],
+    re: &mut [f32],
+    im: &mut [f32],
+) -> Vec<f32> {
+    let n = FFT_N;
+    for i in 0..n {
+        let w = 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / (n - 1) as f32).cos();
+        re[i] = samples[i] * w;
+        im[i] = 0.0;
+    }
+    fft(re, im);
+
+    let mut out = vec![0.0f32; BANDS];
+    let min_f = 35.0f32;
+    let max_f = 16000.0f32;
+    let ratio = max_f / min_f;
+
+    for b in 0..BANDS {
+        let f0 = min_f * ratio.powf(b as f32 / BANDS as f32);
+        let f1 = min_f * ratio.powf((b + 1) as f32 / BANDS as f32);
+
+        let df = SAMPLE_RATE / n as f32;
+        let bin_mag = |k: usize| -> f32 { (re[k] * re[k] + im[k] * im[k]).sqrt() };
+        let interp = |freq: f32| -> f32 {
+            let x = (freq / df).clamp(1.0, (n / 2 - 1) as f32);
+            let i0 = x.floor() as usize;
+            let frac = x - i0 as f32;
+            bin_mag(i0) + (bin_mag(i0 + 1) - bin_mag(i0)) * frac
+        };
+
+        let k_start = ((f0 / df).ceil() as usize).max(1);
+        let k_end = ((f1 / df).floor() as usize).min(n / 2 - 1);
+
+        // bandas graves mais estreitas que um bin: interpola no centro da banda
+        let peak = if k_start <= k_end {
+            let mut max = 0.0f32;
+            for k in k_start..=k_end {
+                let mag = bin_mag(k);
+                if mag > max {
+                    max = mag;
+                }
+            }
+            max
+        } else {
+            interp((f0 * f1).sqrt())
+        };
+
+        // janela de Hann: seno de amplitude A gera pico ~ A * N / 4
+        let mag = peak / (n as f32 * 0.25);
+        let db = 20.0 * (mag + 1e-6).log10();
+        let mut v = ((db + 62.0) / 57.0).clamp(0.0, 1.0);
+        let tilt = 1.0 + 0.35 * (b as f32 / BANDS as f32);
+        v = (v * tilt).min(1.0);
+
+        let decayed = prev[b] * 0.82;
+        let smoothed = if v > decayed {
+            decayed * 0.4 + v * 0.6
+        } else {
+            decayed
+        };
+        prev[b] = smoothed;
+        out[b] = smoothed;
+    }
+
+    out
+}
+
+fn read_pcm_spectrum(mut reader: ChildStdout, app: AppHandle) {
+    let mut buf = [0u8; 2048];
+    let mut window = vec![0.0f32; FFT_N];
+    let mut prev = vec![0.0f32; BANDS];
+    let mut re = vec![0.0f32; FFT_N];
+    let mut im = vec![0.0f32; FFT_N];
+
+    loop {
+        if reader.read_exact(&mut buf).is_err() {
+            break;
+        }
+
+        // desliza a janela: descarta as 1024 mais antigas e anexa as novas
+        window.copy_within(1024..FFT_N, 0);
+        for i in 0..1024 {
+            let sample = i16::from_le_bytes([buf[i * 2], buf[i * 2 + 1]]) as f32 / 32768.0;
+            window[FFT_N - 1024 + i] = sample;
+        }
+
+        let bands = compute_bands(&window, &mut prev, &mut re, &mut im);
+        if app.emit("spectrum", bands).is_err() {
+            break;
+        }
+    }
+}
+
+fn spawn_capture() -> Result<(Child, ChildStdout), String> {
+    let attempts: [(&str, Vec<&str>); 2] = [
+        (
+            "pw-cat",
+            vec![
+                "-r",
+                "--target=@DEFAULT_MONITOR@",
+                "--format=s16",
+                "--rate=44100",
+                "--channels=1",
+                "-",
+            ],
+        ),
+        (
+            "parec",
+            vec![
+                "--device=@DEFAULT_MONITOR@",
+                "--format=s16le",
+                "--rate=44100",
+                "--channels=1",
+                "--raw",
+            ],
+        ),
+    ];
+
+    for (program, args) in attempts {
+        if let Ok(mut child) = Command::new(program)
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            if let Some(stdout) = child.stdout.take() {
+                return Ok((child, stdout));
+            }
+            let _ = child.kill();
+        }
+    }
+
+    Err(
+        "Não consegui capturar o áudio do sistema. O visualizador precisa de PipeWire (pw-cat) ou PulseAudio (parec)."
+            .to_string(),
+    )
+}
+
+fn stop_capture(state: &State<SpectrumState>) {
+    if let Ok(mut guard) = state.child.lock() {
+        if let Some(mut child) = guard.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+#[tauri::command]
+fn start_spectrum(app: AppHandle, state: State<SpectrumState>) -> Result<(), String> {
+    stop_capture(&state);
+    match spawn_capture() {
+        Ok((child, stdout)) => {
+            *state.child.lock().unwrap() = Some(child);
+            std::thread::spawn(move || read_pcm_spectrum(stdout, app));
+            Ok(())
+        }
+        Err(message) => {
+            let _ = app.emit("spectrum-status", message.clone());
+            Err(message)
+        }
+    }
+}
+
+#[tauri::command]
+fn stop_spectrum(state: State<SpectrumState>) {
+    stop_capture(&state);
+}
+
 fn main() {
     // WebKitGTK 2.4x tem problemas com o renderizador DMABUF em várias GPUs/drivers
     // (janela preta ou "Error 71 (Protocol error) dispatching to Wayland display").
@@ -158,8 +394,29 @@ fn main() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
 
-    tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![open_url, spotify_callback])
-        .run(tauri::generate_context!())
+    let app = tauri::Builder::default()
+        .manage(SpectrumState {
+            child: Mutex::new(None),
+        })
+        .invoke_handler(tauri::generate_handler![
+            open_url,
+            spotify_callback,
+            start_spectrum,
+            stop_spectrum
+        ])
+        .build(tauri::generate_context!())
         .expect("erro ao iniciar o Sonora");
+
+    app.run(|app_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            let child = {
+                let state = app_handle.state::<SpectrumState>();
+                state.child.lock().ok().and_then(|mut guard| guard.take())
+            };
+            if let Some(mut child) = child {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    });
 }
