@@ -62,6 +62,7 @@ const THEMES: { value: ThemeMode; label: string }[] = [
 
 const SHORTCUTS: [string, string][] = [
   ["Espaço", "Tocar / pausar"],
+  ["F", "Letras em tela cheia"],
   ["Ctrl + →", "Próxima faixa"],
   ["Ctrl + ←", "Faixa anterior"],
   ["→ / ←", "Avançar / voltar 5 segundos"],

@@ -17,7 +17,7 @@ interface ApiTrack {
 interface ApiAlbum {
   id: string;
   name: string;
-  artists?: { name: string }[];
+  artists?: { id?: string; name: string }[];
   images?: { url: string }[];
   release_date?: string;
   total_tracks?: number;
@@ -63,6 +63,7 @@ export interface SpotifyAlbum {
   artist: string;
   artwork?: string;
   year?: string;
+  artistId?: string;
 }
 
 export interface SpotifyArtist {
@@ -124,6 +125,7 @@ function toAlbum(album: ApiAlbum): SpotifyAlbum {
     artist: album.artists?.map((artist) => artist.name).join(", ") || "Spotify",
     artwork: album.images?.[0]?.url,
     year: album.release_date?.slice(0, 4),
+    artistId: album.artists?.[0]?.id,
   };
 }
 

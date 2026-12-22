@@ -6,15 +6,18 @@ import { Cover } from "./components/Cover";
 import {
   BackIcon,
   CloseIcon,
+  ExpandIcon,
   ForwardIcon,
+  GearIcon,
   PlayIcon,
   SearchIcon,
   ShuffleIcon,
+  SpectrumIcon,
 } from "./components/Icons";
-import { LyricsPanel } from "./components/LyricsPanel";
+import { LyricsFullscreen } from "./components/LyricsFullscreen";
 import { NowPlaying } from "./components/NowPlaying";
 import { PlayerBar } from "./components/PlayerBar";
-import { QueuePanel } from "./components/QueuePanel";
+import { SidePanel } from "./components/SidePanel";
 import { Empty, Loader, Section } from "./components/Section";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
@@ -177,6 +180,15 @@ export default function App() {
   const accent = useSettings((state) => state.accent);
   const accentFromArt = useSettings((state) => state.accentFromArt);
   const lyricsOpen = useSettings((state) => state.lyricsOpen);
+  const lyricsFull = useSettings((state) => state.lyricsFull);
+  const spectrumBar = useSettings((state) => state.spectrumBar);
+  const toggleWindowFullscreen = useCallback(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
+      const win = getCurrentWindow();
+      await win.setFullscreen(!(await win.isFullscreen()));
+    });
+  }, []);
   const queueOpen = useSettings((state) => state.queueOpen);
   const nowPlayingOpen = useSettings((state) => state.nowPlayingOpen);
   const topRange = useSettings((state) => state.topRange);
@@ -532,6 +544,9 @@ export default function App() {
         case "KeyL":
           settings.toggleLyrics();
           break;
+        case "KeyF":
+          settings.toggleLyricsFull();
+          break;
         case "KeyQ":
           settings.toggleQueue();
           break;
@@ -544,6 +559,10 @@ export default function App() {
           player.setVolume(player.volume - 0.05);
           break;
         case "Escape":
+          if (settings.lyricsFull) {
+            settings.toggleLyricsFull(false);
+            break;
+          }
           settings.closePanels();
           settings.closeNowPlaying();
           break;
@@ -801,7 +820,7 @@ export default function App() {
 
           {recentTracks.length > 0 && (
             <Section title="Tocadas recentemente" hint={`${Math.min(recentTracks.length, 10)} faixas`}>
-              <CardGrid tracks={recentTracks.slice(0, 10)} onPlay={play} />
+              <CardGrid tracks={recentTracks.slice(0, 10)} onPlay={play} carousel />
             </Section>
           )}
 
@@ -836,7 +855,7 @@ export default function App() {
               title={`Seu top · ${TOP_RANGES.find((range) => range.value === topRange)?.label ?? ""}`}
               hint={`${top.length} faixas`}
             >
-              <CardGrid tracks={top} onPlay={play} />
+              <CardGrid tracks={top} onPlay={play} carousel />
             </Section>
           ) : (
             <Empty>
@@ -1131,6 +1150,7 @@ export default function App() {
       <Sidebar
         albums={libraryAlbums}
         onOpenAlbum={(item) => void openAlbum(item)}
+        onOpenArtist={(item) => void openArtist({ ...item, genres: [] })}
         view={view}
         onNavigate={navigate}
         favoriteCount={favorites.length}
@@ -1183,7 +1203,32 @@ export default function App() {
               </button>
             )}
           </div>
-          <span className="badge">sem anúncios</span>
+          <div className="top-actions">
+            <button
+              className={`icon-btn round ${spectrumBar ? "on" : ""}`}
+              onClick={() => useSettings.getState().setSpectrumBar(!spectrumBar)}
+              aria-label="Espectro"
+              title="Espectro de áudio"
+            >
+              <SpectrumIcon size={18} />
+            </button>
+            <button
+              className="icon-btn round"
+              onClick={toggleWindowFullscreen}
+              aria-label="Tela cheia"
+              title="Tela cheia"
+            >
+              <ExpandIcon size={18} />
+            </button>
+            <button
+              className={`icon-btn round ${view === "settings" ? "on" : ""}`}
+              onClick={() => navigate("settings")}
+              aria-label="Configurações"
+              title="Configurações"
+            >
+              <GearIcon size={18} />
+            </button>
+          </div>
         </header>
 
         <div className="content">
@@ -1197,8 +1242,8 @@ export default function App() {
         </div>
       </main>
 
-      {lyricsOpen && <LyricsPanel />}
-      {queueOpen && <QueuePanel />}
+      {(lyricsOpen || queueOpen) && <SidePanel />}
+      {lyricsFull && <LyricsFullscreen />}
       {nowPlayingOpen && <NowPlaying />}
 
       <PlayerBar />

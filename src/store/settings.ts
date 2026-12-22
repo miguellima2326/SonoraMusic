@@ -132,6 +132,8 @@ function persist(state: PersistedSettings) {
 
 interface SettingsState extends PersistedSettings {
   nowPlayingOpen: boolean;
+  panelTab: "queue" | "recent";
+  lyricsFull: boolean;
   sleepTimerEndsAt: number | null;
 
   setTheme(theme: ThemeMode): void;
@@ -150,6 +152,8 @@ interface SettingsState extends PersistedSettings {
   closeNowPlaying(): void;
   setSleepTimer(minutes: number | null): void;
   toggleLyrics(): void;
+  setPanelTab(tab: "queue" | "recent" | "lyrics"): void;
+  toggleLyricsFull(force?: boolean): void;
   toggleQueue(): void;
   closePanels(): void;
   addSearchHistory(term: string): void;
@@ -170,6 +174,8 @@ export const useSettings = create<SettingsState>((set, get) => {
   return {
     ...load(),
     nowPlayingOpen: false,
+    panelTab: "queue",
+    lyricsFull: false,
     sleepTimerEndsAt: null,
 
     setTheme(theme) {
@@ -242,6 +248,18 @@ export const useSettings = create<SettingsState>((set, get) => {
     toggleQueue() {
       const open = !get().queueOpen;
       update({ queueOpen: open, lyricsOpen: false });
+    },
+
+    setPanelTab(tab) {
+      if (tab === "lyrics") update({ lyricsOpen: true, queueOpen: false });
+      else {
+        set({ panelTab: tab });
+        update({ queueOpen: true, lyricsOpen: false });
+      }
+    },
+
+    toggleLyricsFull(force) {
+      set({ lyricsFull: force ?? !get().lyricsFull });
     },
 
     closePanels() {
