@@ -72,6 +72,10 @@ Os artefatos saem em `src-tauri/target/release/bundle/`:
 - Windows: `.msi` e `.exe` (NSIS)
 
 > O build de Windows precisa ser feito no Windows (ou via CI). O Tauri não faz cross-compile de WebView2.
+>
+> O workflow **Build** (`.github/workflows/build.yml`) gera os instaladores de Linux, Windows e
+> macOS a cada PR e a cada push no `main`. Baixe-os na aba **Actions**, no resultado da execução,
+> em **Artifacts**.
 
 ## Atalhos
 
