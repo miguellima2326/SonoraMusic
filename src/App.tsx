@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { CardGrid } from "./components/CardGrid";
 import { Cover } from "./components/Cover";
 import { CloseIcon, PlayIcon, SearchIcon, ShuffleIcon } from "./components/Icons";
@@ -13,6 +14,7 @@ import { SpotifyView } from "./components/SpotifyView";
 import { TrackList } from "./components/TrackList";
 import { applyAccent, extractAccent } from "./lib/accent";
 import { audio } from "./lib/audio";
+import { ensureNativeStarted, markNativeStopped } from "./lib/native-player";
 import {
   artistAlbums,
   artistTopTracks,
@@ -104,6 +106,7 @@ export default function App() {
   const queueOpen = useSettings((state) => state.queueOpen);
   const nowPlayingOpen = useSettings((state) => state.nowPlayingOpen);
   const topRange = useSettings((state) => state.topRange);
+  const nativePlayback = useSettings((state) => state.nativePlayback);
   const sleepTimerEndsAt = useSettings((state) => state.sleepTimerEndsAt);
   const searchHistory = useSettings((state) => state.searchHistory);
   const currentArtwork = usePlayer((state) =>
@@ -152,6 +155,53 @@ export default function App() {
       alive = false;
     };
   }, [accent, accentFromArt, currentArtwork]);
+
+  // Reprodução interna (librespot): inicia ao abrir o app se estiver ativada
+  useEffect(() => {
+    if (!nativePlayback || !spotifyConnected()) return;
+    let alive = true;
+    void ensureNativeStarted().catch((err: unknown) => {
+      if (!alive) return;
+      useSettings.getState().setNativePlayback(false);
+      usePlayer.getState().setNotice(`Reprodução interna não pôde iniciar: ${messageOf(err)}`);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [nativePlayback]);
+
+  // Se o player interno cair (rede, sessão), tenta reconectar sozinho
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    let retry: number | undefined;
+
+    void listen<string>("native-player-status", (event) => {
+      if (event.payload !== "stopped") return;
+      markNativeStopped();
+
+      if (!useSettings.getState().nativePlayback || !spotifyConnected()) return;
+      if (retry !== undefined) window.clearTimeout(retry);
+      retry = window.setTimeout(() => {
+        if (!useSettings.getState().nativePlayback || !spotifyConnected()) return;
+        usePlayer.getState().setNotice("Player interno reconectando…");
+        void ensureNativeStarted().catch((err: unknown) => {
+          usePlayer.getState().setNotice(`Reprodução interna parou: ${messageOf(err)}`);
+        });
+      }, 1500);
+    })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+      if (retry !== undefined) window.clearTimeout(retry);
+      unlisten?.();
+    };
+  }, []);
 
   // Top do mês (reconsulta quando o Spotify conecta/desconecta)
   useEffect(() => {

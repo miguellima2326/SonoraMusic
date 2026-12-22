@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatTime } from "../lib/format";
+import { disableNativePlayback, enableNativePlayback } from "../lib/native-player";
+import { hasPlaybackAuth, logoutPlayback } from "../lib/playback-auth";
 import { loadAuth, logout } from "../lib/spotify-auth";
 import { getDevices, type SpotifyDevice } from "../lib/spotify-player";
 import { usePlayer } from "../store/player";
@@ -18,11 +20,13 @@ function Toggle({
   onChange,
   label,
   hint,
+  disabled,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
   label: string;
   hint?: string;
+  disabled?: boolean;
 }) {
   return (
     <div className="set-toggle">
@@ -37,6 +41,7 @@ function Toggle({
         aria-label={label}
         className={`switch ${checked ? "on" : ""}`}
         onClick={() => onChange(!checked)}
+        disabled={disabled}
       >
         <i />
       </button>
@@ -70,6 +75,7 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
   const accentFromArt = useSettings((state) => state.accentFromArt);
   const compactRows = useSettings((state) => state.compactRows);
   const preferredDeviceId = useSettings((state) => state.preferredDeviceId);
+  const nativePlayback = useSettings((state) => state.nativePlayback);
   const sleepTimerEndsAt = useSettings((state) => state.sleepTimerEndsAt);
   const searchHistory = useSettings((state) => state.searchHistory);
   const recent = useSettings((state) => state.recent);
@@ -80,6 +86,7 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
   const setAccentFromArt = useSettings((state) => state.setAccentFromArt);
   const setCompactRows = useSettings((state) => state.setCompactRows);
   const setPreferredDevice = useSettings((state) => state.setPreferredDevice);
+  const setNativePlayback = useSettings((state) => state.setNativePlayback);
   const setSleepTimer = useSettings((state) => state.setSleepTimer);
   const clearSearchHistory = useSettings((state) => state.clearSearchHistory);
   const clearRecent = useSettings((state) => state.clearRecent);
@@ -93,6 +100,9 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
   const [devices, setDevices] = useState<SpotifyDevice[]>([]);
   const [devicesError, setDevicesError] = useState<string | null>(null);
   const [loadingDevices, setLoadingDevices] = useState(false);
+  const [nativeBusy, setNativeBusy] = useState(false);
+  const [nativeError, setNativeError] = useState<string | null>(null);
+  const [playbackAuth, setPlaybackAuth] = useState(() => hasPlaybackAuth());
 
   const refreshDevices = useCallback(async () => {
     if (!loadAuth()) {
@@ -125,8 +135,47 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
     ? Math.max(0, Math.ceil((sleepTimerEndsAt - sleepNow) / 1000))
     : 0;
 
+  const toggleNative = async (value: boolean) => {
+    setNativeError(null);
+    if (!value) {
+      setNativePlayback(false);
+      await disableNativePlayback();
+      usePlayer.getState().setNotice("Reprodução interna desativada.");
+      return;
+    }
+
+    setNativeBusy(true);
+    try {
+      await enableNativePlayback();
+      setPlaybackAuth(hasPlaybackAuth());
+      setNativePlayback(true);
+      setPreferredDevice(null);
+      await refreshDevices();
+      usePlayer
+        .getState()
+        .setNotice("Reprodução no Sonora ativada: o dispositivo “Sonora” está no Spotify Connect.");
+    } catch (err: unknown) {
+      setNativeError(messageOf(err));
+    } finally {
+      setNativeBusy(false);
+    }
+  };
+
+  const forgetPlayback = async () => {
+    setNativeError(null);
+    setNativePlayback(false);
+    await disableNativePlayback();
+    logoutPlayback();
+    setPlaybackAuth(false);
+    usePlayer.getState().setNotice("Autorização de reprodução removida.");
+  };
+
   const disconnect = () => {
     logout();
+    setNativePlayback(false);
+    void disableNativePlayback();
+    logoutPlayback();
+    setPlaybackAuth(false);
     setAuth(null);
     setDevices([]);
     onConnectionChange();
@@ -263,20 +312,46 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
           </div>
         </div>
 
+        <Toggle
+          checked={nativePlayback}
+          onChange={(value) => void toggleNative(value)}
+          label="Tocar dentro do Sonora (experimental)"
+          hint={
+            nativeBusy
+              ? "Conclua o login no navegador para autorizar a reprodução…"
+              : nativePlayback
+                ? "Player interno ativo como dispositivo “Sonora” no Spotify Connect"
+                : "Usa o player embutido (librespot), como o Spotifast — não precisa do app do Spotify"
+          }
+          disabled={nativeBusy}
+        />
+
+        {nativeError && <p className="set-note warn">{nativeError}</p>}
         {!auth && (
           <p className="set-note">Conecte o Spotify para escolher um dispositivo.</p>
         )}
         {devicesError && <p className="set-note warn">{devicesError}</p>}
         <p className="set-note">
-          Qualidade do áudio, equalização e emparelhamento são definidos no próprio app do
-          Spotify — o Sonora controla a reprodução via Spotify Connect. O visualizador de
-          espectro (tela de reprodução) captura o áudio do sistema via PipeWire ou PulseAudio
-          e calcula as bandas em tempo real.
+          O player interno usa o protocolo não oficial do Spotify (librespot), diferente da Web
+          API oficial — há risco de bloqueio da conta, então use por sua conta e risco. Exige
+          Premium e toca em 320 kbps via PipeWire/PulseAudio. O visualizador de espectro (tela de
+          reprodução) captura o áudio do sistema e calcula as bandas em tempo real.
         </p>
       </section>
 
       <section className="set-section">
         <h3>Conta</h3>
+        {auth && playbackAuth && (
+          <div className="set-row">
+            <div>
+              <strong>Reprodução interna autorizada</strong>
+              <span>Token de streaming (librespot) salvo só neste computador</span>
+            </div>
+            <button className="ghost" onClick={() => void forgetPlayback()}>
+              Esquecer autorização
+            </button>
+          </div>
+        )}
         {auth ? (
           <div className="set-row">
             <div>

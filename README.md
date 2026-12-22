@@ -8,19 +8,30 @@ curtidas, playlists e controles de reprodução.
 
 ## Spotify Premium (obrigatório)
 
-O Sonora fala com a **API oficial do Spotify** e controla a reprodução via **Spotify
-Connect**: o áudio toca no Spotify que estiver aberto (player web no navegador ou app
-desktop) e o Sonora manda nele. Isso contorna o fato de o WebKitGTK (Tauri no Linux) não
-ter DRM Widevine para rodar o Web Playback SDK dentro da janela.
+O Sonora fala com a **API oficial do Spotify** para catálogo, biblioteca e controles.
+Para o áudio, há dois modos:
 
-Para ativar:
+- **Tocar dentro do Sonora (experimental)** — o player embutido usa o
+  [librespot](https://github.com/librespot-org/librespot) e registra o Sonora como um
+  dispositivo **Spotify Connect** chamado `Sonora`. O som toca no próprio app (320 kbps,
+  PipeWire/PulseAudio), sem precisar do app do Spotify aberto, como no Spotifast.
+  Ao ativar nas Configurações (ou no botão **Tocar no Sonora** da aba Spotify), o navegador
+  pede uma autorização separada de streaming (`streaming`, identidade do cliente desktop do
+  Spotify), guardada só no `localStorage` do app.
+  **Aviso:** librespot usa o protocolo não oficial do Spotify — há risco de bloqueio da
+  conta, então use por sua conta e risco. Exige Premium.
+- **Spotify Connect externo** — o áudio toca no Spotify que estiver aberto (player web no
+  navegador ou app desktop) e o Sonora manda nele. Isso contorna o fato de o WebKitGTK
+  (Tauri no Linux) não ter DRM Widevine para rodar o Web Playback SDK dentro da janela.
+
+Para ativar a API oficial:
 
 1. Crie um app em <https://developer.spotify.com/dashboard> (nome livre).
 2. Em **Redirect URI**, adicione exatamente `http://127.0.0.1:8888/callback`.
 3. Marque **Web API** e salve.
 4. No Sonora, cole o **Client ID** e clique em **Conectar com Spotify**.
-5. Mantenha o Spotify aberto em algum dispositivo (aba do player web já serve) para o
-   Sonora poder iniciar a reprodução.
+5. Para tocar sem abrir o Spotify, ative **Tocar dentro do Sonora** nas Configurações; senão
+   mantenha o Spotify aberto em algum dispositivo (aba do player web já serve).
 
 Escopos usados: `user-read-playback-state`, `user-modify-playback-state`,
 `user-read-currently-playing`, `user-read-private`, `user-library-read`,
@@ -88,6 +99,9 @@ Os artefatos saem em `src-tauri/target/release/bundle/`:
 - **Fila** (`/me/player/queue`) em painel lateral, com botão "+" nas faixas para adicionar à
   fila.
 - **Seletor de dispositivo** Spotify Connect no player.
+- **Reprodução no próprio app** (librespot): dispositivo `Sonora` no Spotify Connect, áudio
+  em 320 kbps pelo PipeWire/PulseAudio, escolhido automaticamente quando ativado. Reconecta
+  sozinho se o player interno cair e pode ser desligado nas Configurações.
 - **Busca** em músicas, álbuns e playlists, com histórico de buscas recentes.
 - **Biblioteca**: top por período (4 semanas, 6 meses ou desde sempre), **mais ouvidas no
   Sonora** (contagem local de reproduções), tocadas recentemente, curtidas, playlists,
@@ -109,46 +123,26 @@ Os artefatos saem em `src-tauri/target/release/bundle/`:
 
 ```
 src/
-├── providers/          # uma pasta por fonte de música
-│   ├── types.ts        # interface MusicProvider (contrato comum)
-│   ├── audius.ts
-│   ├── archive.ts
-│   ├── radio.ts
-│   └── index.ts        # busca agregada em paralelo
-├── store/player.ts     # fila, shuffle, repeat, volume, favoritas (zustand)
-├── lib/audio.ts        # elemento <audio> único
-├── components/         # Sidebar, TrackList, CardGrid, PlayerBar...
+├── providers/          # conexão com o Spotify (Interface MusicProvider)
+├── store/              # player.ts (fila/transporte) e settings.ts (preferências)
+├── lib/
+│   ├── spotify-auth.ts     # OAuth PKCE da Web API (app do usuário)
+│   ├── playback-auth.ts    # OAuth PKCE do streaming (librespot)
+│   ├── spotify-player.ts   # catálogo, biblioteca e controles Connect
+│   ├── native-player.ts    # player interno via comandos Tauri
+│   ├── lyrics.ts           # letras sincronizadas (LRCLIB)
+│   └── accent.ts           # cor de destaque (presets + capa)
+├── components/         # Sidebar, TrackList, PlayerBar, NowPlaying, painéis...
 └── App.tsx             # navegação e orquestração
-src-tauri/              # casca nativa (Rust)
+src-tauri/
+├── src/main.rs         # comandos OAuth, captura de áudio + FFT do espectro
+└── src/native.rs       # player embutido (librespot + PulseAudio)
 ```
-
-A regra de ouro: **a UI só conhece `Track` e `Album`**. Nenhum componente importa uma API
-diretamente. Para adicionar uma fonte nova, crie um arquivo em `src/providers/` que
-implemente `MusicProvider` e registre em `providers/index.ts`.
-
-```ts
-export interface MusicProvider {
-  id: Source;
-  label: string;
-  search?(query: string): Promise<Track[]>;
-  trending?(): Promise<Track[]>;
-  searchAlbums?(query: string): Promise<Album[]>;
-  albumTracks?(albumId: string): Promise<Track[]>;
-}
-```
-
-## Sobre "todas as músicas, de graça, sem anúncio"
-
-Não existe API legal que entregue o catálogo das grandes gravadoras de graça. Este app usa
-catálogos abertos e licenciados. Para cobrir músicas que você já possui, o próximo passo
-natural é adicionar um provider local (pasta do computador) ou um servidor
-[Navidrome](https://www.navidrome.org/) via API Subsonic — o contrato de provider já
-permite isso sem mexer na UI.
 
 ## Próximos passos sugeridos
 
-- Provider de biblioteca local (arrastar pasta → escanear MP3/FLAC)
-- Provider Subsonic/Navidrome
-- Playlists próprias persistidas em SQLite
-- Cache offline das faixas favoritas
-- Equalizador e crossfade
+- Mini player / janela compacta
+- Estatísticas de audição por período
+- Histórico de dispositivos e menu de contexto (ir para artista/álbum)
+- Captura de áudio no Windows (WASAPI loopback) para o espectro
+- Playlists próprias persistidas localmente

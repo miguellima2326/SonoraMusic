@@ -1,0 +1,141 @@
+//! Player de áudio embutido (librespot) — faz o Sonora aparecer como um
+//! dispositivo Spotify Connect e tocar o som no próprio app, como o Spotifast.
+//!
+//! Usa o protocolo não oficial do Spotify (librespot), diferente da Web API
+//! oficial usada para catálogo/biblioteca. Exige Spotify Premium.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use librespot::connect::{ConnectConfig, Spirc};
+use librespot::core::{
+    authentication::Credentials,
+    config::{DeviceType, SessionConfig},
+    session::Session,
+};
+use librespot::playback::{
+    audio_backend,
+    config::{AudioFormat, Bitrate, PlayerConfig},
+    mixer::{self, MixerConfig},
+    player::Player,
+};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+/// Nome exibido no Spotify Connect (e usado pelo frontend para escolher o
+/// dispositivo quando a reprodução interna está ativa).
+pub const DEVICE_NAME: &str = "Sonora";
+
+/// UUID fixo para o dispositivo Connect não mudar de id a cada reinício.
+const DEVICE_ID: &str = "736f6e6f-7261-4d75-7369-630000000001";
+
+pub struct NativeState {
+    /// (geração, handle do Spirc) do player em execução.
+    current: std::sync::Mutex<Option<(u64, Spirc)>>,
+    next_gen: AtomicU64,
+    lifecycle: tokio::sync::Mutex<()>,
+}
+
+impl NativeState {
+    pub fn new() -> Self {
+        Self {
+            current: std::sync::Mutex::new(None),
+            next_gen: AtomicU64::new(1),
+            lifecycle: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    fn stop_locked(&self) {
+        // invalida a geração atual para que o fim da task antiga não seja
+        // confundido com uma queda inesperada do player
+        self.next_gen.fetch_add(1, Ordering::SeqCst);
+        let spirc = self.current.lock().ok().and_then(|mut guard| guard.take());
+        if let Some((_, spirc)) = spirc {
+            let _ = spirc.shutdown();
+        }
+    }
+
+    pub fn stop(&self) {
+        self.stop_locked();
+    }
+}
+
+#[tauri::command]
+pub async fn start_native_player(
+    app: AppHandle,
+    state: State<'_, NativeState>,
+    access_token: String,
+) -> Result<String, String> {
+    let _guard = state.lifecycle.lock().await;
+    state.stop_locked();
+
+    let mut session_config = SessionConfig::default();
+    session_config.device_id = DEVICE_ID.to_string();
+
+    let mut player_config = PlayerConfig::default();
+    player_config.bitrate = Bitrate::Bitrate320;
+
+    let connect_config = ConnectConfig {
+        name: DEVICE_NAME.to_string(),
+        device_type: DeviceType::Computer,
+        ..Default::default()
+    };
+
+    let sink_builder = audio_backend::find(None)
+        .ok_or_else(|| "Backend de áudio do player interno não encontrado.".to_string())?;
+    let mixer_builder = mixer::find(None)
+        .ok_or_else(|| "Mixer de áudio do player interno não encontrado.".to_string())?;
+    let mixer = mixer_builder(MixerConfig::default())
+        .map_err(|e| format!("Não consegui abrir o mixer de áudio: {e}"))?;
+
+    let session = Session::new(session_config, None);
+    let player = Player::new(
+        player_config,
+        session.clone(),
+        mixer.get_soft_volume(),
+        move || sink_builder(None, AudioFormat::default()),
+    );
+
+    let credentials = Credentials::with_access_token(access_token);
+    let (spirc, spirc_task) =
+        Spirc::new(connect_config, session, credentials, player, mixer)
+            .await
+            .map_err(|e| format!("Não consegui conectar o player interno ao Spotify: {e}"))?;
+
+    let generation = state.next_gen.fetch_add(1, Ordering::SeqCst);
+    *state
+        .current
+        .lock()
+        .map_err(|_| "Estado do player interno indisponível.".to_string())? =
+        Some((generation, spirc));
+
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        spirc_task.await;
+
+        // só avisa "stopped" se esta ainda for a instância atual
+        let state = app_handle.state::<NativeState>();
+        let is_current = match state.current.lock() {
+            Ok(mut guard) => {
+                if guard.as_ref().map(|(gen, _)| *gen) == Some(generation) {
+                    guard.take();
+                    true
+                } else {
+                    false
+                }
+            }
+            Err(_) => false,
+        };
+        if is_current {
+            let _ = app_handle.emit("native-player-status", "stopped");
+        }
+    });
+
+    let _ = app.emit("native-player-status", "started");
+    Ok(DEVICE_NAME.to_string())
+}
+
+#[tauri::command]
+pub async fn stop_native_player(state: State<'_, NativeState>) -> Result<(), String> {
+    let _guard = state.lifecycle.lock().await;
+    state.stop_locked();
+    Ok(())
+}

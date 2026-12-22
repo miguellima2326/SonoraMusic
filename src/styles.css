@@ -1839,6 +1839,17 @@ input[type="range"]:disabled {
 .notice-row .ghost {
   flex: none;
 }
+.switch:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+.notice-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 
 /* ---------- extras Spotifast 2 ---------- */
 

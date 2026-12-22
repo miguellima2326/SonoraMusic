@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
+mod native;
+
 fn url_decode(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -49,11 +51,16 @@ fn open_url(url: String) -> Result<(), String> {
     open::that(url).map_err(|e| e.to_string())
 }
 
-/// Espera o redirect do login do Spotify em http://127.0.0.1:{port}/callback
+/// Espera o redirect do login do Spotify em http://127.0.0.1:{port}{expected_path}
 /// e devolve o `code` do OAuth. O login em si acontece no navegador do usuário.
 #[tauri::command]
-async fn spotify_callback(port: u16, expected_state: String) -> Result<String, String> {
+async fn spotify_callback(
+    port: u16,
+    expected_state: String,
+    expected_path: Option<String>,
+) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let expected_path = expected_path.unwrap_or_else(|| "/callback".to_string());
         let listener = TcpListener::bind(("127.0.0.1", port))
             .map_err(|e| format!("Não consegui abrir a porta {port}: {e}"))?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -73,7 +80,7 @@ async fn spotify_callback(port: u16, expected_state: String) -> Result<String, S
                         .to_string();
 
                     // navegador costuma pedir /favicon.ico; ignora
-                    if !path.starts_with("/callback") {
+                    if !path.starts_with(&expected_path) {
                         let _ = stream.write_all(
                             b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
                         );
@@ -104,11 +111,12 @@ async fn spotify_callback(port: u16, expected_state: String) -> Result<String, S
                         )
                     } else if code.is_some() && state.as_deref() == Some(expected_state.as_str())
                     {
-                        (
+                        let message = if expected_path == "/login" {
+                            "Reprodução no Sonora autorizada! Pode fechar esta aba e voltar para o Sonora."
+                        } else {
                             "Spotify conectado! Pode fechar esta aba e voltar para o Sonora."
-                                .to_string(),
-                            true,
-                        )
+                        };
+                        (message.to_string(), true)
                     } else {
                         (
                             "Não recebi um código válido do Spotify. Tente novamente pelo app."
@@ -398,11 +406,14 @@ fn main() {
         .manage(SpectrumState {
             child: Mutex::new(None),
         })
+        .manage(native::NativeState::new())
         .invoke_handler(tauri::generate_handler![
             open_url,
             spotify_callback,
             start_spectrum,
-            stop_spectrum
+            stop_spectrum,
+            native::start_native_player,
+            native::stop_native_player
         ])
         .build(tauri::generate_context!())
         .expect("erro ao iniciar o Sonora");
@@ -417,6 +428,9 @@ fn main() {
                 let _ = child.kill();
                 let _ = child.wait();
             }
+
+            let native = app_handle.state::<native::NativeState>();
+            native.stop();
         }
     });
 }

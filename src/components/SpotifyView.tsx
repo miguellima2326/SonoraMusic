@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { disableNativePlayback, enableNativePlayback } from "../lib/native-player";
 import { openExternal } from "../lib/open";
+import { logoutPlayback } from "../lib/playback-auth";
 import {
   isConnected,
   loginWithClientId,
@@ -59,6 +61,7 @@ export function SpotifyView({
   const [lists, setLists] = useState<SpotifyPlaylist[]>([]);
   const [albums, setAlbums] = useState<SpotifyAlbum[]>([]);
   const [devices, setDevices] = useState<SpotifyDevice[]>([]);
+  const [nativeBusy, setNativeBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -109,8 +112,29 @@ export function SpotifyView({
     }
   }
 
+  async function enableInternal() {
+    setNativeBusy(true);
+    setError(null);
+    try {
+      await enableNativePlayback();
+      useSettings.getState().setNativePlayback(true);
+      useSettings.getState().setPreferredDevice(null);
+      await load();
+      usePlayer
+        .getState()
+        .setNotice("Reprodução no Sonora ativada: o dispositivo “Sonora” já está no Spotify Connect.");
+    } catch (err: unknown) {
+      setError(messageOf(err));
+    } finally {
+      setNativeBusy(false);
+    }
+  }
+
   function disconnect() {
     logout();
+    useSettings.getState().setNativePlayback(false);
+    void disableNativePlayback();
+    logoutPlayback();
     setConnected(false);
     setLiked([]);
     setLists([]);
@@ -189,16 +213,25 @@ export function SpotifyView({
       {!hasAvailableDevice && (
         <div className="notice notice-row">
           <span>
-            Nenhum dispositivo Spotify aberto ainda. Abra o{" "}
-            <strong>app desktop do Spotify</strong> ou o player web, dê play em algo uma vez
-            e o Sonora usa esse dispositivo para tocar.
+            Nenhum dispositivo Spotify aberto. Toque <strong>dentro do Sonora</strong> (player
+            embutido, sem precisar do app do Spotify) ou abra o app desktop / player web e dê play
+            em algo uma vez.
           </span>
-          <button
-            className="ghost"
-            onClick={() => void openExternal("https://open.spotify.com")}
-          >
-            Abrir Spotify Web
-          </button>
+          <div className="notice-actions">
+            <button
+              className="primary"
+              onClick={() => void enableInternal()}
+              disabled={nativeBusy}
+            >
+              {nativeBusy ? "Autorizando…" : "Tocar no Sonora"}
+            </button>
+            <button
+              className="ghost"
+              onClick={() => void openExternal("https://open.spotify.com")}
+            >
+              Abrir Spotify Web
+            </button>
+          </div>
         </div>
       )}
 

@@ -58,7 +58,7 @@ export function logout() {
 
 /* ---------- PKCE ---------- */
 
-function randomString(length: number): string {
+export function randomString(length: number): string {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
   const values = new Uint8Array(length);
   crypto.getRandomValues(values);
@@ -154,7 +154,7 @@ export function sha256(data: Uint8Array): Uint8Array {
   return out;
 }
 
-function base64Url(bytes: Uint8Array): string {
+export function base64Url(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -181,6 +181,7 @@ export async function loginWithClientId(clientId: string): Promise<SpotifyAuth> 
   const callbackPromise = invoke<string>("spotify_callback", {
     port: SPOTIFY_CALLBACK_PORT,
     expectedState: state,
+    expectedPath: "/callback",
   });
   // evita "unhandled rejection" se o open_url falhar primeiro
   callbackPromise.catch(() => undefined);
@@ -304,7 +305,7 @@ export async function spotifyError(res: Response): Promise<string> {
     case 403:
       return detail || "O Spotify recusou a ação. É preciso ter Premium e um dispositivo disponível.";
     case 404:
-      return "Nenhum dispositivo Spotify ativo. Abra o Spotify (player web ou app), dê play em algo e tente de novo.";
+      return "Nenhum dispositivo Spotify ativo. Ative “Tocar dentro do Sonora” nas Configurações ou abra o Spotify (player web/app), dê play em algo e tente de novo.";
     case 429:
       return "Muitas requisições ao Spotify. Espere alguns segundos.";
     default:

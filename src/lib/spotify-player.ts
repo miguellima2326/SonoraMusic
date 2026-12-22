@@ -298,15 +298,21 @@ export async function pickDevice(): Promise<SpotifyDevice & { id: string }> {
 
   if (devices.length === 0) {
     throw new Error(
-      "Nenhum dispositivo Spotify disponível. Abra o Spotify (player web no Firefox ou app desktop), dê play em algo uma vez e tente de novo.",
+      "Nenhum dispositivo Spotify disponível. Ative “Tocar dentro do Sonora” nas Configurações ou na aba Spotify, ou abra o Spotify (app desktop/player web/telefone), dê play em algo uma vez e tente de novo.",
     );
   }
 
-  const preferredId = useSettings.getState().preferredDeviceId;
-  const preferred = preferredId ? devices.find((device) => device.id === preferredId) : undefined;
+  const { preferredDeviceId, nativePlayback } = useSettings.getState();
+  const preferred = preferredDeviceId
+    ? devices.find((device) => device.id === preferredDeviceId)
+    : undefined;
+  const nativeDevice = nativePlayback
+    ? devices.find((device) => device.name.startsWith("Sonora"))
+    : undefined;
 
   return (
     preferred ??
+    nativeDevice ??
     devices.find((device) => device.is_active) ??
     devices.find((device) => device.type === "Computer") ??
     devices[0]

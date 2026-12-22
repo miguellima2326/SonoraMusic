@@ -29,6 +29,7 @@ interface PersistedSettings {
   accentFromArt: boolean;
   compactRows: boolean;
   preferredDeviceId: string | null;
+  nativePlayback: boolean;
   topRange: TopRange;
   lyricsOpen: boolean;
   queueOpen: boolean;
@@ -43,6 +44,7 @@ const DEFAULTS: PersistedSettings = {
   accentFromArt: false,
   compactRows: false,
   preferredDeviceId: null,
+  nativePlayback: false,
   topRange: "short_term",
   lyricsOpen: false,
   queueOpen: false,
@@ -66,6 +68,7 @@ function load(): PersistedSettings {
       compactRows: Boolean(parsed.compactRows),
       preferredDeviceId:
         typeof parsed.preferredDeviceId === "string" ? parsed.preferredDeviceId : null,
+      nativePlayback: Boolean(parsed.nativePlayback),
       topRange:
         parsed.topRange === "short_term" ||
         parsed.topRange === "medium_term" ||
@@ -93,6 +96,7 @@ function persist(state: PersistedSettings) {
       accentFromArt: state.accentFromArt,
       compactRows: state.compactRows,
       preferredDeviceId: state.preferredDeviceId,
+      nativePlayback: state.nativePlayback,
       topRange: state.topRange,
       lyricsOpen: state.lyricsOpen,
       queueOpen: state.queueOpen,
@@ -115,6 +119,7 @@ interface SettingsState extends PersistedSettings {
   setAccentFromArt(value: boolean): void;
   setCompactRows(value: boolean): void;
   setPreferredDevice(id: string | null): void;
+  setNativePlayback(value: boolean): void;
   setTopRange(range: TopRange): void;
   toggleNowPlaying(): void;
   closeNowPlaying(): void;
@@ -160,6 +165,10 @@ export const useSettings = create<SettingsState>((set, get) => {
 
     setPreferredDevice(preferredDeviceId) {
       update({ preferredDeviceId });
+    },
+
+    setNativePlayback(nativePlayback) {
+      update({ nativePlayback });
     },
 
     setTopRange(topRange) {

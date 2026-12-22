@@ -232,8 +232,8 @@ export function PlayerBar() {
                 </div>
                 {devices.filter((device) => device.id).length === 0 ? (
                   <div className="device-menu-empty">
-                    Nenhum dispositivo aberto. Abra o player web do Spotify ou o app desktop e
-                    dê play uma vez.
+                    Nenhum dispositivo aberto. Ative “Tocar dentro do Sonora” nas Configurações
+                    ou abra o player web/app desktop do Spotify e dê play uma vez.
                   </div>
                 ) : (
                   devices

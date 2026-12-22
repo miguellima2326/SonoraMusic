@@ -1,0 +1,66 @@
+import { invoke } from "@tauri-apps/api/core";
+import { getPlaybackToken, hasPlaybackAuth, loginPlayback } from "./playback-auth";
+import { getDevices } from "./spotify-player";
+
+/** Nome do dispositivo Spotify Connect criado pelo player interno. */
+export const NATIVE_DEVICE_NAME = "Sonora";
+
+let running = false;
+
+export function markNativeStopped() {
+  running = false;
+}
+
+export function isNativeRunning(): boolean {
+  return running;
+}
+
+async function waitForDevice(timeoutMs = 8000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const devices = await getDevices();
+      if (devices.some((device) => device.id && device.name.startsWith(NATIVE_DEVICE_NAME))) {
+        return true;
+      }
+    } catch {
+      /* ainda propagando no Connect: tenta de novo */
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 500));
+  }
+  return false;
+}
+
+/** Autoriza (se preciso) e inicia o player interno; espera aparecer no Connect. */
+export async function enableNativePlayback(): Promise<string> {
+  if (!hasPlaybackAuth()) await loginPlayback();
+  const token = await getPlaybackToken();
+  const name = await invoke<string>("start_native_player", { accessToken: token });
+  running = true;
+  const ready = await waitForDevice();
+  if (!ready) {
+    await disableNativePlayback();
+    throw new Error(
+      "O player interno iniciou, mas o dispositivo “Sonora” ainda não apareceu no Spotify Connect. Verifique a internet e tente tocar de novo.",
+    );
+  }
+  return name;
+}
+
+/** Inicia o player interno com o token de reprodução já autorizado. */
+export async function ensureNativeStarted(): Promise<void> {
+  if (running) return;
+  const token = await getPlaybackToken();
+  await invoke<string>("start_native_player", { accessToken: token });
+  running = true;
+}
+
+export async function disableNativePlayback(): Promise<void> {
+  try {
+    await invoke("stop_native_player");
+  } catch {
+    /* player já parado */
+  } finally {
+    running = false;
+  }
+}

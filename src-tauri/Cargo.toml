@@ -7,10 +7,22 @@ rust-version = "1.77"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# Fixa o vergen em 9.0.6: o 9.1.0 quebrou o build script do librespot-core 0.8
+# (dependência transitiva de vergen-gitcl 1.0.8).
+vergen = { version = "=9.0.6", default-features = false }
 
 [dependencies]
 tauri = { version = "2", features = [] }
 open = "5"
+tokio = { version = "1", features = ["sync"] }
+
+# Player embutido (librespot): no Linux usa PulseAudio (funciona no PipeWire);
+# no Windows/macOS usa o backend rodio/cpal.
+[target.'cfg(target_os = "linux")'.dependencies]
+librespot = { version = "0.8", default-features = false, features = ["rustls-tls-native-roots", "pulseaudio-backend"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+librespot = { version = "0.8", default-features = false, features = ["rustls-tls-native-roots", "rodio-backend"] }
 
 [profile.release]
 codegen-units = 1
