@@ -10,6 +10,8 @@ import {
   getDevices,
   likedTracks,
   playlists,
+  savedAlbums,
+  type SpotifyAlbum,
   type SpotifyDevice,
   type SpotifyPlaylist,
 } from "../lib/spotify-player";
@@ -24,6 +26,7 @@ import { TrackList } from "./TrackList";
 interface SpotifyViewProps {
   onPlay: (tracks: Track[], index: number) => void;
   onOpenPlaylist: (playlist: SpotifyPlaylist) => void;
+  onOpenAlbum: (album: SpotifyAlbum) => void;
   onOpenLink: (text: string) => void;
   onConnectionChange: () => void;
 }
@@ -35,6 +38,7 @@ function messageOf(error: unknown): string {
 export function SpotifyView({
   onPlay,
   onOpenPlaylist,
+  onOpenAlbum,
   onOpenLink,
   onConnectionChange,
 }: SpotifyViewProps) {
@@ -42,28 +46,37 @@ export function SpotifyView({
   const [clientIdInput, setClientIdInput] = useState("");
   const [linkInput, setLinkInput] = useState("");
   const recent = useSettings((state) => state.recent);
+  const plays = useSettings((state) => state.plays);
+  const topPlayed = [...plays]
+    .sort((a, b) => b.count - a.count || b.lastPlayed - a.lastPlayed)
+    .slice(0, 10);
+  const playCounts: Record<string, number> = {};
+  for (const entry of plays) playCounts[entry.track.id] = entry.count;
   const [connecting, setConnecting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [liked, setLiked] = useState<Track[]>([]);
   const [lists, setLists] = useState<SpotifyPlaylist[]>([]);
+  const [albums, setAlbums] = useState<SpotifyAlbum[]>([]);
   const [devices, setDevices] = useState<SpotifyDevice[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
 
-    const [likedResult, listsResult, devicesResult] = await Promise.allSettled([
+    const [likedResult, listsResult, albumsResult, devicesResult] = await Promise.allSettled([
       likedTracks(50),
       playlists(),
+      savedAlbums(30),
       getDevices(),
     ]);
 
     if (likedResult.status === "fulfilled") setLiked(likedResult.value);
     if (listsResult.status === "fulfilled") setLists(listsResult.value);
+    if (albumsResult.status === "fulfilled") setAlbums(albumsResult.value);
     if (devicesResult.status === "fulfilled") setDevices(devicesResult.value);
 
-    const firstFailure = [likedResult, listsResult, devicesResult].find(
+    const firstFailure = [likedResult, listsResult, albumsResult, devicesResult].find(
       (result): result is PromiseRejectedResult => result.status === "rejected",
     );
     if (firstFailure) setError(messageOf(firstFailure.reason));
@@ -101,6 +114,7 @@ export function SpotifyView({
     setConnected(false);
     setLiked([]);
     setLists([]);
+    setAlbums([]);
     setDevices([]);
     if (usePlayer.getState().current()?.source === "spotify") {
       usePlayer.getState().setPlaying(false);
@@ -216,6 +230,16 @@ export function SpotifyView({
         <>
           {error && <div className="error">{error}</div>}
 
+          {topPlayed.length > 0 && (
+            <Section title="Mais ouvidas no Sonora" hint="contagem local de reproduções">
+              <TrackList
+                tracks={topPlayed.map((entry) => entry.track)}
+                onPlay={onPlay}
+                playCounts={playCounts}
+              />
+            </Section>
+          )}
+
           {recent.length > 0 && (
             <Section title="Tocadas recentemente" hint={`${recent.length} faixas`}>
               <TrackList tracks={recent} onPlay={onPlay} />
@@ -248,7 +272,28 @@ export function SpotifyView({
             </Section>
           )}
 
-          {liked.length === 0 && lists.length === 0 && !error && (
+          {albums.length > 0 && (
+            <Section title="Álbuns salvos" hint={`${albums.length} álbuns`}>
+              <div className="grid">
+                {albums.map((album) => (
+                  <button
+                    key={album.id}
+                    className="card"
+                    onClick={() => onOpenAlbum(album)}
+                  >
+                    <Cover src={album.artwork} alt={album.title} iconSize={26} />
+                    <strong>{album.title}</strong>
+                    <small>
+                      {album.artist}
+                      {album.year ? ` · ${album.year}` : ""}
+                    </small>
+                  </button>
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {liked.length === 0 && lists.length === 0 && albums.length === 0 && !error && (
             <div className="empty">Sua biblioteca do Spotify está vazia.</div>
           )}
         </>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CardGrid } from "./components/CardGrid";
 import { Cover } from "./components/Cover";
-import { CloseIcon, PlayIcon, SearchIcon } from "./components/Icons";
+import { CloseIcon, PlayIcon, SearchIcon, ShuffleIcon } from "./components/Icons";
 import { LyricsPanel } from "./components/LyricsPanel";
 import { NowPlaying } from "./components/NowPlaying";
 import { PlayerBar } from "./components/PlayerBar";
@@ -44,6 +44,16 @@ export type ViewKind =
 
 const EMPTY_RESULTS: SearchAllResult = { tracks: [], albums: [], playlists: [], artists: [] };
 
+type SearchFilter = "all" | "tracks" | "albums" | "artists" | "playlists";
+
+const SEARCH_FILTERS: { value: SearchFilter; label: string }[] = [
+  { value: "all", label: "Tudo" },
+  { value: "tracks", label: "Músicas" },
+  { value: "albums", label: "Álbuns" },
+  { value: "artists", label: "Artistas" },
+  { value: "playlists", label: "Playlists" },
+];
+
 const TOP_RANGES: { value: TopRange; label: string }[] = [
   { value: "short_term", label: "4 semanas" },
   { value: "medium_term", label: "6 meses" },
@@ -75,6 +85,7 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchAllResult>(EMPTY_RESULTS);
   const [searching, setSearching] = useState(false);
+  const [searchFilter, setSearchFilter] = useState<SearchFilter>("all");
   const [top, setTop] = useState<Track[]>([]);
   const [topLoading, setTopLoading] = useState(true);
   const [spotifyTick, setSpotifyTick] = useState(0);
@@ -102,6 +113,19 @@ export default function App() {
   const play = useCallback((tracks: Track[], index: number) => {
     usePlayer.getState().playQueue(tracks, index);
   }, []);
+
+  const playShuffled = useCallback(
+    (tracks: Track[]) => {
+      if (tracks.length === 0) return;
+      const copy = [...tracks];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      play(copy, 0);
+    },
+    [play],
+  );
 
   // Tema claro / escuro / sistema
   useEffect(() => {
@@ -299,6 +323,12 @@ export default function App() {
 
       if (event.ctrlKey || event.metaKey || event.altKey) return;
 
+      if (event.key === "?") {
+        setView("settings");
+        setError(null);
+        return;
+      }
+
       switch (event.code) {
         case "Space":
           event.preventDefault();
@@ -476,6 +506,7 @@ export default function App() {
         <SpotifyView
           onPlay={play}
           onOpenPlaylist={openSpotifyPlaylist}
+          onOpenAlbum={(item) => void openAlbum(item)}
           onOpenLink={(text) => void openLink(text)}
           onConnectionChange={bumpSpotify}
         />
@@ -568,13 +599,27 @@ export default function App() {
     } else {
       body = (
         <>
-          {results.tracks.length > 0 && (
+          <div className="segmented search-tabs" role="tablist" aria-label="Filtrar resultados">
+            {SEARCH_FILTERS.map((filter) => (
+              <button
+                key={filter.value}
+                className={searchFilter === filter.value ? "active" : ""}
+                onClick={() => setSearchFilter(filter.value)}
+              >
+                {filter.label}
+              </button>
+            ))}
+          </div>
+
+          {(searchFilter === "all" || searchFilter === "tracks") &&
+            results.tracks.length > 0 && (
             <Section title="Músicas" hint={`${results.tracks.length} no Spotify`}>
               <TrackList tracks={results.tracks} onPlay={play} />
             </Section>
           )}
 
-          {results.artists.length > 0 && (
+          {(searchFilter === "all" || searchFilter === "artists") &&
+            results.artists.length > 0 && (
             <Section title="Artistas" hint={`${results.artists.length} no Spotify`}>
               <div className="grid">
                 {results.artists.map((item) => (
@@ -596,7 +641,8 @@ export default function App() {
             </Section>
           )}
 
-          {results.albums.length > 0 && (
+          {(searchFilter === "all" || searchFilter === "albums") &&
+            results.albums.length > 0 && (
             <Section title="Álbuns" hint={`${results.albums.length} no Spotify`}>
               <div className="grid">
                 {results.albums.map((item) => (
@@ -613,7 +659,8 @@ export default function App() {
             </Section>
           )}
 
-          {results.playlists.length > 0 && (
+          {(searchFilter === "all" || searchFilter === "playlists") &&
+            results.playlists.length > 0 && (
             <Section title="Playlists" hint={`${results.playlists.length} no Spotify`}>
               <div className="grid">
                 {results.playlists.map((item) => (
@@ -647,6 +694,7 @@ export default function App() {
       <SpotifyView
         onPlay={play}
         onOpenPlaylist={openSpotifyPlaylist}
+        onOpenAlbum={(item) => void openAlbum(item)}
         onOpenLink={(text) => void openLink(text)}
         onConnectionChange={bumpSpotify}
       />
@@ -665,13 +713,22 @@ export default function App() {
               {album.data.artist}
               {album.tracks.length > 0 ? ` · ${album.tracks.length} faixas` : ""}
             </p>
-            <button
-              className="primary"
-              disabled={album.tracks.length === 0}
-              onClick={() => album.tracks.length > 0 && play(album.tracks, 0)}
-            >
-              <PlayIcon size={17} /> Tocar {album.kind === "album" ? "álbum" : "playlist"}
-            </button>
+            <div className="head-actions">
+              <button
+                className="primary"
+                disabled={album.tracks.length === 0}
+                onClick={() => album.tracks.length > 0 && play(album.tracks, 0)}
+              >
+                <PlayIcon size={17} /> Tocar {album.kind === "album" ? "álbum" : "playlist"}
+              </button>
+              <button
+                className="ghost"
+                disabled={album.tracks.length === 0}
+                onClick={() => playShuffled(album.tracks)}
+              >
+                <ShuffleIcon size={16} /> Aleatório
+              </button>
+            </div>
           </div>
         </div>
 
@@ -703,13 +760,22 @@ export default function App() {
                 ? ` · ${artist.data.genres.slice(0, 3).join(", ")}`
                 : ""}
             </p>
-            <button
-              className="primary"
-              disabled={artist.tracks.length === 0}
-              onClick={() => artist.tracks.length > 0 && play(artist.tracks, 0)}
-            >
-              <PlayIcon size={17} /> Tocar mais ouvidas
-            </button>
+            <div className="head-actions">
+              <button
+                className="primary"
+                disabled={artist.tracks.length === 0}
+                onClick={() => artist.tracks.length > 0 && play(artist.tracks, 0)}
+              >
+                <PlayIcon size={17} /> Tocar mais ouvidas
+              </button>
+              <button
+                className="ghost"
+                disabled={artist.tracks.length === 0}
+                onClick={() => playShuffled(artist.tracks)}
+              >
+                <ShuffleIcon size={16} /> Aleatório
+              </button>
+            </div>
           </div>
         </div>
 

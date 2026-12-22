@@ -60,7 +60,8 @@ const SHORTCUTS: [string, string][] = [
   ["M", "Silenciar / reativar"],
   ["L", "Abrir / fechar letras"],
   ["Q", "Abrir / fechar fila"],
-  ["Esc", "Fechar painéis"],
+  ["Esc", "Fechar painéis / tela de reprodução"],
+  ["?", "Abrir configurações"],
 ];
 
 export function SettingsView({ onConnectionChange }: SettingsViewProps) {
@@ -72,6 +73,7 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
   const sleepTimerEndsAt = useSettings((state) => state.sleepTimerEndsAt);
   const searchHistory = useSettings((state) => state.searchHistory);
   const recent = useSettings((state) => state.recent);
+  const plays = useSettings((state) => state.plays);
 
   const setTheme = useSettings((state) => state.setTheme);
   const setAccent = useSettings((state) => state.setAccent);
@@ -81,6 +83,7 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
   const setSleepTimer = useSettings((state) => state.setSleepTimer);
   const clearSearchHistory = useSettings((state) => state.clearSearchHistory);
   const clearRecent = useSettings((state) => state.clearRecent);
+  const clearPlays = useSettings((state) => state.clearPlays);
 
   const favorites = usePlayer((state) => state.favorites);
   const clearFavorites = usePlayer((state) => state.clearFavorites);
@@ -317,6 +320,16 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
             <span>{recent.length} faixas no histórico</span>
           </div>
           <button className="ghost" onClick={clearRecent} disabled={recent.length === 0}>
+            Limpar
+          </button>
+        </div>
+
+        <div className="set-row">
+          <div>
+            <strong>Contagem de reproduções</strong>
+            <span>{plays.length} faixas contabilizadas no Sonora</span>
+          </div>
+          <button className="ghost" onClick={clearPlays} disabled={plays.length === 0}>
             Limpar
           </button>
         </div>

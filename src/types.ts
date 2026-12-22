@@ -13,6 +13,9 @@ export interface Track {
   /** URI spotify:track:... quando source === "spotify". */
   uri?: string;
   permalink?: string;
+  /** ID do artista principal / álbum no Spotify (para abrir páginas). */
+  artistId?: string;
+  albumId?: string;
 }
 
 export interface Album {

@@ -1839,3 +1839,78 @@ input[type="range"]:disabled {
 .notice-row .ghost {
   flex: none;
 }
+
+/* ---------- extras Spotifast 2 ---------- */
+
+.row .plays {
+  font-size: 11px;
+  color: var(--chip-text);
+  background: var(--accent-soft);
+  border-radius: 99px;
+  padding: 2px 7px;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.search-tabs {
+  display: inline-flex;
+  margin: 0 0 20px;
+  flex-wrap: wrap;
+}
+
+.now-playing {
+  background: #0b0912;
+}
+
+.now-playing.immersive {
+  inset: 0;
+  z-index: 35;
+}
+
+.now-playing.immersive .np-cover {
+  width: min(150px, 20vh);
+  height: min(150px, 20vh);
+  border-radius: 16px;
+}
+
+.now-playing.immersive .np-content {
+  gap: 14px;
+  padding: 8px 40px 26px;
+}
+
+.now-playing.immersive .np-spectrum-wrap {
+  width: min(1100px, 88vw);
+  height: clamp(140px, 32vh, 320px);
+}
+
+.np-controls {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  color: #fff;
+}
+
+.np-controls .icon-btn {
+  color: rgba(255, 255, 255, 0.85);
+  width: 44px;
+  height: 44px;
+}
+
+.np-controls .icon-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.np-play {
+  width: 52px;
+  height: 52px;
+  margin: 0;
+}

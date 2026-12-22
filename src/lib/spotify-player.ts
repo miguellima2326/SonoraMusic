@@ -7,8 +7,8 @@ interface ApiTrack {
   uri: string;
   name: string;
   duration_ms: number;
-  artists: { name: string }[];
-  album?: { images?: { url: string }[] };
+  artists: { id?: string; name: string }[];
+  album?: { id?: string; images?: { url: string }[] };
   external_urls?: { spotify?: string };
 }
 
@@ -98,6 +98,8 @@ function toTrack(track: ApiTrack, artworkOverride?: string): Track {
     source: "spotify",
     uri: track.uri,
     permalink: track.external_urls?.spotify,
+    artistId: track.artists?.[0]?.id,
+    albumId: track.album?.id,
   };
 }
 
@@ -227,6 +229,16 @@ export async function likedTracks(limit = 50): Promise<Track[]> {
     .map((item) => item.track)
     .filter((track): track is ApiTrack => Boolean(track))
     .map((track) => toTrack(track));
+}
+
+export async function savedAlbums(limit = 30): Promise<SpotifyAlbum[]> {
+  const json = await spotifyJson<{ items?: { album?: ApiAlbum | null }[] }>(
+    `/me/albums?limit=${limit}`,
+  );
+  return (json?.items ?? [])
+    .map((item) => item.album)
+    .filter((album): album is ApiAlbum => Boolean(album))
+    .map(toAlbum);
 }
 
 export async function playlists(): Promise<SpotifyPlaylist[]> {

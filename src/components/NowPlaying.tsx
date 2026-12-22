@@ -5,7 +5,7 @@ import { formatTime } from "../lib/format";
 import { usePlayer } from "../store/player";
 import { useSettings } from "../store/settings";
 import { Cover } from "./Cover";
-import { CloseIcon } from "./Icons";
+import { CloseIcon, ExpandIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon } from "./Icons";
 
 const BANDS = 32;
 
@@ -158,14 +158,38 @@ function Spectrum({ active }: { active: boolean }) {
 export function NowPlaying() {
   const track = usePlayer((state) => state.current());
   const playing = usePlayer((state) => state.playing);
+  const buffering = usePlayer((state) => state.buffering);
   const position = usePlayer((state) => state.position);
   const duration = usePlayer((state) => state.duration);
+  const toggle = usePlayer((state) => state.toggle);
+  const next = usePlayer((state) => state.next);
+  const prev = usePlayer((state) => state.prev);
 
   const closeNowPlaying = useSettings((state) => state.closeNowPlaying);
   const sleepEndsAt = useSettings((state) => state.sleepTimerEndsAt);
   const setSleepTimer = useSettings((state) => state.setSleepTimer);
 
   const [now, setNow] = useState(() => Date.now());
+  const [immersive, setImmersive] = useState(false);
+
+  // Ao sair da tela de reprodução, garante que a janela não fique em tela cheia
+  useEffect(() => {
+    return () => {
+      if (!isTauri()) return;
+      void import("@tauri-apps/api/window")
+        .then(({ getCurrentWindow }) => getCurrentWindow().setFullscreen(false))
+        .catch(() => {});
+    };
+  }, []);
+
+  const toggleImmersive = () => {
+    const nextState = !immersive;
+    setImmersive(nextState);
+    if (!isTauri()) return;
+    void import("@tauri-apps/api/window")
+      .then(({ getCurrentWindow }) => getCurrentWindow().setFullscreen(nextState))
+      .catch(() => {});
+  };
 
   useEffect(() => {
     if (!sleepEndsAt) return;
@@ -180,7 +204,7 @@ export function NowPlaying() {
   const pct = total > 0 ? Math.min(100, (position / total) * 100) : 0;
 
   return (
-    <div className="now-playing">
+    <div className={`now-playing ${immersive ? "immersive" : ""}`}>
       <div
         className="np-backdrop"
         style={track?.artwork ? { backgroundImage: `url(${track.artwork})` } : undefined}
@@ -214,6 +238,14 @@ export function NowPlaying() {
             </div>
           )}
           <button
+            className={`icon-btn ${immersive ? "on" : ""}`}
+            onClick={toggleImmersive}
+            aria-label={immersive ? "Sair da tela cheia" : "Tela cheia"}
+            title={immersive ? "Sair da tela cheia" : "Tela cheia"}
+          >
+            <ExpandIcon size={19} />
+          </button>
+          <button
             className="icon-btn"
             onClick={closeNowPlaying}
             aria-label="Fechar tela de reprodução"
@@ -235,6 +267,30 @@ export function NowPlaying() {
           <h2>{track?.title ?? "Nada tocando ainda"}</h2>
           <p>{track?.artist ?? "Escolha uma música para começar"}</p>
         </div>
+
+        {immersive && (
+          <div className="np-controls">
+            <button className="icon-btn" onClick={prev} aria-label="Anterior">
+              <PrevIcon size={24} />
+            </button>
+            <button
+              className="play-btn np-play"
+              onClick={toggle}
+              aria-label={playing ? "Pausar" : "Tocar"}
+            >
+              {buffering && playing ? (
+                <span className="spinner small" />
+              ) : playing ? (
+                <PauseIcon size={24} />
+              ) : (
+                <PlayIcon size={24} />
+              )}
+            </button>
+            <button className="icon-btn" onClick={() => next()} aria-label="Próxima">
+              <NextIcon size={24} />
+            </button>
+          </div>
+        )}
 
         <Spectrum active={playing} />
 

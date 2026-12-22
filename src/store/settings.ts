@@ -8,6 +8,12 @@ const STORAGE_KEY = "sonora:settings";
 const HISTORY_LIMIT = 8;
 const RECENT_LIMIT = 30;
 
+export interface PlayedEntry {
+  track: Track;
+  count: number;
+  lastPlayed: number;
+}
+
 export const ACCENT_PRESETS: { name: string; value: string }[] = [
   { name: "Roxo", value: "#8b5cf6" },
   { name: "Spotify", value: "#1db954" },
@@ -28,6 +34,7 @@ interface PersistedSettings {
   queueOpen: boolean;
   searchHistory: string[];
   recent: Track[];
+  plays: PlayedEntry[];
 }
 
 const DEFAULTS: PersistedSettings = {
@@ -41,6 +48,7 @@ const DEFAULTS: PersistedSettings = {
   queueOpen: false,
   searchHistory: [],
   recent: [],
+  plays: [],
 };
 
 function load(): PersistedSettings {
@@ -70,6 +78,7 @@ function load(): PersistedSettings {
         ? parsed.searchHistory.filter((item): item is string => typeof item === "string")
         : [],
       recent: Array.isArray(parsed.recent) ? (parsed.recent as Track[]) : [],
+      plays: Array.isArray(parsed.plays) ? (parsed.plays as PlayedEntry[]) : [],
     };
   } catch {
     return { ...DEFAULTS };
@@ -89,6 +98,7 @@ function persist(state: PersistedSettings) {
       queueOpen: state.queueOpen,
       searchHistory: state.searchHistory,
       recent: state.recent,
+      plays: state.plays,
     };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
   } catch {
@@ -117,6 +127,8 @@ interface SettingsState extends PersistedSettings {
   clearSearchHistory(): void;
   pushRecent(track: Track): void;
   clearRecent(): void;
+  recordPlay(track: Track): void;
+  clearPlays(): void;
 }
 
 export const useSettings = create<SettingsState>((set, get) => {
@@ -206,6 +218,24 @@ export const useSettings = create<SettingsState>((set, get) => {
 
     clearRecent() {
       update({ recent: [] });
+    },
+
+    recordPlay(track) {
+      const now = Date.now();
+      const plays = get().plays;
+      const existing = plays.find((entry) => entry.track.id === track.id);
+      const next: PlayedEntry[] = existing
+        ? plays.map((entry) =>
+            entry.track.id === track.id
+              ? { ...entry, track, count: entry.count + 1, lastPlayed: now }
+              : entry,
+          )
+        : [{ track, count: 1, lastPlayed: now }, ...plays].slice(0, 200);
+      update({ plays: next });
+    },
+
+    clearPlays() {
+      update({ plays: [] });
     },
   };
 });

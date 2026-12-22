@@ -94,7 +94,10 @@ function recordRecent(track: Track | undefined) {
   if (!track || track.source !== "spotify" || !track.uri) return;
   if (lastRecordedUri === track.uri) return;
   lastRecordedUri = track.uri;
-  useSettings.getState().pushRecent(track);
+  queueMicrotask(() => {
+    useSettings.getState().pushRecent(track);
+    useSettings.getState().recordPlay(track);
+  });
 }
 
 function stopSpotifyPoll() {

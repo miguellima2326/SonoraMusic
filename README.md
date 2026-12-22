@@ -76,6 +76,7 @@ Os artefatos saem em `src-tauri/target/release/bundle/`:
 | `L` | Letras (painel lateral) |
 | `Q` | Fila (painel lateral) |
 | `Esc` | Fechar painéis / tela de reprodução |
+| `?` | Abrir configurações |
 
 ## Configurações e recursos (inspirados no Spotifast)
 
@@ -88,11 +89,16 @@ Os artefatos saem em `src-tauri/target/release/bundle/`:
   fila.
 - **Seletor de dispositivo** Spotify Connect no player.
 - **Busca** em músicas, álbuns e playlists, com histórico de buscas recentes.
-- **Biblioteca**: top por período (4 semanas, 6 meses ou desde sempre), tocadas
-  recentemente, curtidas, playlists e abertura de links do Spotify (`open.spotify.com/...`
-  ou `spotify:...`).
+- **Biblioteca**: top por período (4 semanas, 6 meses ou desde sempre), **mais ouvidas no
+  Sonora** (contagem local de reproduções), tocadas recentemente, curtidas, playlists,
+  **álbuns salvos** e abertura de links do Spotify (`open.spotify.com/...` ou
+  `spotify:...`).
+- **Busca** com abas de filtro (Tudo, Músicas, Álbuns, Artistas, Playlists).
+- **Álbuns, playlists e artistas** com botão **Aleatório**; faixas com botão de **copiar
+  link** do Spotify.
 - **Tela de reprodução** (clique na capa do player ou no botão de expandir): capa grande,
-  progresso, **visualizador de espectro** em tempo real e **timer de sono** (15/30/60 min).
+  progresso, **visualizador de espectro** em tempo real, **timer de sono** (15/30/60 min) e
+  **modo imersivo / tela cheia** com controles de transporte.
   O espectro captura o áudio que está tocando neste computador pelo monitor do PipeWire
   (`pw-cat`) ou PulseAudio (`parec`) e calcula as bandas com FFT no Rust — não funciona
   quando o som sai só em outro aparelho (celular, por exemplo).
