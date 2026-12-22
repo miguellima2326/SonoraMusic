@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 import { formatTime } from "../lib/format";
+import { EQ_BANDS, EQ_PRESETS, applyEq, loadEq, type EqState } from "../lib/equalizer";
 import {
   disableNativePlayback,
   enableNativePlayback,
@@ -90,6 +91,12 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
   const closeToTray = useSettings((state) => state.closeToTray);
   const audioDevice = useSettings((state) => state.audioDevice);
   const setAudioDevice = useSettings((state) => state.setAudioDevice);
+  const [eq, setEq] = useState<EqState>(loadEq);
+  const changeEq = (patch: Partial<EqState>) => {
+    const next = { ...eq, ...patch };
+    setEq(next);
+    applyEq(next);
+  };
   const [outputs, setOutputs] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
@@ -388,6 +395,64 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
                 </option>
               ))}
             </select>
+          </div>
+        </div>
+
+        <div className="set-row eq-row">
+          <div>
+            <strong>Equalizador</strong>
+            <span>10 bandas no player interno do Sonora (vale para a próxima música)</span>
+          </div>
+          <label className="eq-switch">
+            <input
+              type="checkbox"
+              checked={eq.on}
+              onChange={(event) => changeEq({ on: event.target.checked })}
+            />
+            {eq.on ? "Ligado" : "Desligado"}
+          </label>
+        </div>
+        <div className={`eq ${eq.on ? "" : "off"}`}>
+          <div className="eq-presets">
+            {Object.entries(EQ_PRESETS).map(([name, bands]) => (
+              <button key={name} className="chip" onClick={() => changeEq({ bands, on: true })}>
+                {name}
+              </button>
+            ))}
+          </div>
+          <div className="eq-bands">
+            <div className="eq-band">
+              <input
+                type="range"
+                min={-12}
+                max={12}
+                step={0.5}
+                value={eq.preamp}
+                onChange={(event) => changeEq({ preamp: Number(event.target.value) })}
+                aria-label="Pré-amp"
+              />
+              <small>{eq.preamp > 0 ? "+" : ""}{eq.preamp} dB</small>
+              <b>Pré</b>
+            </div>
+            {EQ_BANDS.map((label, index) => (
+              <div className="eq-band" key={label}>
+                <input
+                  type="range"
+                  min={-12}
+                  max={12}
+                  step={0.5}
+                  value={eq.bands[index]}
+                  onChange={(event) => {
+                    const bands = [...eq.bands];
+                    bands[index] = Number(event.target.value);
+                    changeEq({ bands });
+                  }}
+                  aria-label={`${label} Hz`}
+                />
+                <small>{eq.bands[index] > 0 ? "+" : ""}{eq.bands[index]} dB</small>
+                <b>{label}</b>
+              </div>
+            ))}
           </div>
         </div>
 

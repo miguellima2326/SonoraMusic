@@ -671,3 +671,17 @@ export async function deletePlaylist(id: string): Promise<void> {
   // "Excluir" no Spotify é deixar de seguir a playlist.
   await setLiked(`spotify:playlist:${id}`, false);
 }
+
+/** Inicia uma rádio (estação) a partir de uma música, artista ou álbum. Só no player interno. */
+export async function startRadio(uri: string): Promise<void> {
+  try {
+    await invoke("native_radio", { seed: uri });
+  } catch (err) {
+    const text = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      text.includes("não está ligado")
+        ? "A rádio só funciona no player interno. Ative “Tocar dentro do Sonora” nas Configurações."
+        : text,
+    );
+  }
+}
