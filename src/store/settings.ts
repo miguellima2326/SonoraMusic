@@ -30,6 +30,7 @@ interface PersistedSettings {
   compactRows: boolean;
   closeToTray: boolean;
   keepAwake: boolean;
+  audioDevice: string | null;
   startHidden: boolean;
   spectrumBar: boolean;
   preferredDeviceId: string | null;
@@ -49,6 +50,7 @@ const DEFAULTS: PersistedSettings = {
   compactRows: false,
   closeToTray: true,
   keepAwake: true,
+  audioDevice: null,
   startHidden: true,
   spectrumBar: true,
   preferredDeviceId: null,
@@ -76,6 +78,7 @@ function load(): PersistedSettings {
       compactRows: Boolean(parsed.compactRows),
       closeToTray: parsed.closeToTray !== false,
       keepAwake: parsed.keepAwake !== false,
+      audioDevice: typeof parsed.audioDevice === "string" ? parsed.audioDevice : null,
       startHidden: parsed.startHidden !== false,
       spectrumBar: parsed.spectrumBar !== false,
       preferredDeviceId:
@@ -109,6 +112,7 @@ function persist(state: PersistedSettings) {
       compactRows: state.compactRows,
       closeToTray: state.closeToTray,
       keepAwake: state.keepAwake,
+      audioDevice: state.audioDevice,
       startHidden: state.startHidden,
       spectrumBar: state.spectrumBar,
       preferredDeviceId: state.preferredDeviceId,
@@ -134,6 +138,7 @@ interface SettingsState extends PersistedSettings {
   setAccent(accent: string): void;
   setAccentFromArt(value: boolean): void;
   setSpectrumBar(value: boolean): void;
+  setAudioDevice(value: string | null): void;
   setKeepAwake(value: boolean): void;
   setStartHidden(value: boolean): void;
   setCloseToTray(value: boolean): void;
@@ -181,6 +186,10 @@ export const useSettings = create<SettingsState>((set, get) => {
 
     setSpectrumBar(spectrumBar) {
       update({ spectrumBar });
+    },
+
+    setAudioDevice(audioDevice) {
+      update({ audioDevice });
     },
 
     setKeepAwake(keepAwake) {

@@ -97,6 +97,16 @@ Os artefatos saem em `src-tauri/target/release/bundle/`:
 | `Esc` | Fechar painéis / tela de reprodução |
 | `?` | Abrir configurações |
 
+## Controle pelo terminal
+
+Com o Sonora aberto, outro comando controla ele (não abre uma segunda janela):
+
+```bash
+sonora play-pause     # também: play, pause, next, prev
+sonora volume 40      # volume-up [N], volume-down [N], mute
+sonora like           # curtir / descurtir; também: shuffle, repeat
+```
+
 ## Configurações e recursos (inspirados no Spotifast)
 
 - **Configurações**: tema claro/escuro/sistema, cor de destaque (presets ou personalizada),

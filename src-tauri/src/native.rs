@@ -63,6 +63,7 @@ pub async fn start_native_player(
     app: AppHandle,
     state: State<'_, NativeState>,
     access_token: String,
+    device: Option<String>,
 ) -> Result<String, String> {
     let _guard = state.lifecycle.lock().await;
     state.stop_locked();
@@ -91,7 +92,7 @@ pub async fn start_native_player(
         player_config,
         session.clone(),
         mixer.get_soft_volume(),
-        move || sink_builder(None, AudioFormat::default()),
+        move || sink_builder(device, AudioFormat::default()),
     );
 
     let credentials = Credentials::with_access_token(access_token);
@@ -172,4 +173,53 @@ pub fn native_play(
     spirc
         .load(LoadRequest::from_tracks(uris, options))
         .map_err(|e| format!("O player interno não conseguiu tocar: {e}"))
+}
+
+#[derive(serde::Serialize)]
+pub struct AudioOutput {
+    id: String,
+    name: String,
+}
+
+/// Saídas de áudio do computador (placa de som, fone, HDMI...). O `id` é o que o
+/// player interno recebe para tocar nela.
+#[tauri::command]
+pub fn list_audio_outputs() -> Vec<AudioOutput> {
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(out) = std::process::Command::new("pactl")
+            .args(["--format=json", "list", "sinks"])
+            .output()
+        else {
+            return Vec::new();
+        };
+        let Ok(sinks) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else {
+            return Vec::new();
+        };
+        sinks
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(|sink| {
+                        let id = sink["name"].as_str()?.to_string();
+                        let name = sink["description"].as_str().unwrap_or(&id).to_string();
+                        Some(AudioOutput { id, name })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        use cpal::traits::{DeviceTrait, HostTrait};
+        cpal::default_host()
+            .output_devices()
+            .map(|devices| {
+                devices
+                    .filter_map(|device| device.name().ok())
+                    .map(|name| AudioOutput { id: name.clone(), name })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
 }
