@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { BANDS, getBands, useSpectrumCapture, useSpectrumStatus } from "../lib/spectrum";
 import { formatTime } from "../lib/format";
 import { usePlayer } from "../store/player";
 import { useSettings } from "../store/settings";
 import { Cover } from "./Cover";
 import { CloseIcon, ExpandIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon } from "./Icons";
 
-const BANDS = 32;
 
 function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -38,53 +36,10 @@ function barPath(
 /** Espectro real: captura o monitor de áudio do sistema no Rust (FFT) e desenha as bandas. */
 function Spectrum({ active }: { active: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const targetRef = useRef<number[]>(new Array(BANDS).fill(0));
   const shownRef = useRef<number[]>(new Array(BANDS).fill(0));
-  const [error, setError] = useState<string | null>(null);
+  const error = useSpectrumStatus((state) => state.error);
 
-  useEffect(() => {
-    if (!isTauri()) {
-      setError("O visualizador de espectro funciona no app desktop.");
-      return;
-    }
-
-    if (!active) {
-      void invoke("stop_spectrum").catch(() => {});
-      return;
-    }
-
-    let cancelled = false;
-    let unlistenSpectrum: (() => void) | undefined;
-    let unlistenStatus: (() => void) | undefined;
-    setError(null);
-
-    void listen<number[]>("spectrum", (event) => {
-      if (!cancelled) targetRef.current = event.payload;
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unlistenSpectrum = fn;
-    });
-
-    void listen<string>("spectrum-status", (event) => {
-      if (!cancelled) setError(event.payload);
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unlistenStatus = fn;
-    });
-
-    void invoke("start_spectrum").catch((err: unknown) => {
-      if (!cancelled) {
-        setError(err instanceof Error ? err.message : String(err));
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      unlistenSpectrum?.();
-      unlistenStatus?.();
-      void invoke("stop_spectrum").catch(() => {});
-    };
-  }, [active]);
+  useSpectrumCapture(active);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -115,7 +70,7 @@ function Spectrum({ active }: { active: boolean }) {
       const accent = styles.getPropertyValue("--accent").trim() || "#8b5cf6";
       const accent2 = styles.getPropertyValue("--accent-2").trim() || "#22d3ee";
 
-      const targets = targetRef.current;
+      const targets = getBands();
       const shown = shownRef.current;
       const gap = Math.max(2, width * 0.006);
       const barW = (width - gap * (BANDS - 1)) / BANDS;
