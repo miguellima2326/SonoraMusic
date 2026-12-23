@@ -1,4 +1,4 @@
-import { HeartIcon, GearIcon, MusicIcon, PinIcon, SpotifyIcon } from "./Icons";
+import { HeartIcon, GearIcon, MusicIcon, PinIcon, SearchIcon, SpotifyIcon } from "./Icons";
 import type { ViewKind } from "../App";
 import { useMemo, useState } from "react";
 import type { SpotifyAlbum, SpotifyPlaylist } from "../lib/spotify-player";
@@ -110,7 +110,16 @@ export function Sidebar({
 
       <nav className="nav">
         <button className={view === "home" ? "active" : ""} onClick={() => onNavigate("home")}>
-          <MusicIcon size={18} /> Top
+          <MusicIcon size={18} /> Início
+        </button>
+        <button
+          className={view === "search" ? "active" : ""}
+          onClick={() => {
+            onNavigate("search");
+            document.getElementById("search-input")?.focus();
+          }}
+        >
+          <SearchIcon size={18} /> Buscar
         </button>
         <button className={view === "spotify" ? "active" : ""} onClick={() => onNavigate("spotify")}>
           <SpotifyIcon size={18} /> Biblioteca

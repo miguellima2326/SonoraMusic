@@ -1,7 +1,20 @@
 import { create } from "zustand";
 import type { Track } from "../types";
 
-export type ThemeMode = "dark" | "light" | "system";
+export const THEME_MODES = [
+  "system",
+  "dark",
+  "light",
+  "black",
+  "tokyo",
+  "mocha",
+  "rose",
+  "gruvbox",
+  "nord",
+  "dracula",
+  "forest",
+] as const;
+export type ThemeMode = (typeof THEME_MODES)[number];
 export type TopRange = "short_term" | "medium_term" | "long_term";
 
 const STORAGE_KEY = "sonora:settings";
@@ -15,6 +28,7 @@ export interface PlayedEntry {
 }
 
 export const ACCENT_PRESETS: { name: string; value: string }[] = [
+  { name: "Âmbar", value: "#e5a23c" },
   { name: "Roxo", value: "#8b5cf6" },
   { name: "Spotify", value: "#1db954" },
   { name: "Ciano", value: "#22d3ee" },
@@ -27,6 +41,9 @@ interface PersistedSettings {
   theme: ThemeMode;
   accent: string;
   accentFromArt: boolean;
+  transparent: boolean;
+  /** quanto o fundo aparece no modo transparente, em % */
+  transparency: number;
   compactRows: boolean;
   closeToTray: boolean;
   keepAwake: boolean;
@@ -45,8 +62,10 @@ interface PersistedSettings {
 
 const DEFAULTS: PersistedSettings = {
   theme: "system",
-  accent: "#8b5cf6",
+  accent: "#e5a23c",
   accentFromArt: false,
+  transparent: false,
+  transparency: 35,
   compactRows: false,
   closeToTray: true,
   keepAwake: true,
@@ -63,6 +82,14 @@ const DEFAULTS: PersistedSettings = {
   plays: [],
 };
 
+// troca uma única vez o roxo que era o padrão antigo; quem escolher roxo depois continua com ele
+function migrateAccent(saved: unknown): string {
+  const done = window.localStorage.getItem("sonora:paleta-2");
+  window.localStorage.setItem("sonora:paleta-2", "1");
+  if (typeof saved !== "string" || (!done && saved === "#8b5cf6")) return DEFAULTS.accent;
+  return saved;
+}
+
 function load(): PersistedSettings {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -70,11 +97,16 @@ function load(): PersistedSettings {
     const parsed = JSON.parse(raw) as Partial<PersistedSettings>;
     return {
       theme:
-        parsed.theme === "dark" || parsed.theme === "light" || parsed.theme === "system"
-          ? parsed.theme
+        THEME_MODES.includes(parsed.theme as ThemeMode)
+          ? (parsed.theme as ThemeMode)
           : DEFAULTS.theme,
-      accent: typeof parsed.accent === "string" ? parsed.accent : DEFAULTS.accent,
+      accent: migrateAccent(parsed.accent),
       accentFromArt: Boolean(parsed.accentFromArt),
+      transparent: Boolean(parsed.transparent),
+      transparency:
+        typeof parsed.transparency === "number"
+          ? Math.min(80, Math.max(5, parsed.transparency))
+          : DEFAULTS.transparency,
       compactRows: Boolean(parsed.compactRows),
       closeToTray: parsed.closeToTray !== false,
       keepAwake: parsed.keepAwake !== false,
@@ -109,6 +141,8 @@ function persist(state: PersistedSettings) {
       theme: state.theme,
       accent: state.accent,
       accentFromArt: state.accentFromArt,
+      transparent: state.transparent,
+      transparency: state.transparency,
       compactRows: state.compactRows,
       closeToTray: state.closeToTray,
       keepAwake: state.keepAwake,
@@ -139,6 +173,8 @@ interface SettingsState extends PersistedSettings {
   setTheme(theme: ThemeMode): void;
   setAccent(accent: string): void;
   setAccentFromArt(value: boolean): void;
+  setTransparent(value: boolean): void;
+  setTransparency(value: number): void;
   setSpectrumBar(value: boolean): void;
   setAudioDevice(value: string | null): void;
   setKeepAwake(value: boolean): void;
@@ -184,6 +220,14 @@ export const useSettings = create<SettingsState>((set, get) => {
 
     setAccent(accent) {
       update({ accent });
+    },
+
+    setTransparent(value) {
+      update({ transparent: value });
+    },
+
+    setTransparency(value) {
+      update({ transparency: value });
     },
 
     setAccentFromArt(value) {

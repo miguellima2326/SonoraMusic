@@ -403,8 +403,14 @@ fn main() {
     // (janela preta ou "Error 71 (Protocol error) dispatching to Wayland display").
     // Desligá-lo é o workaround recomendado. Dá para reativar com
     // WEBKIT_DISABLE_DMABUF_RENDERER=0 no ambiente.
+    // Com NVIDIA, a janela transparente fica sem conteúdo quando o DMABUF está desligado.
+    // Ali o DMABUF fica ligado, com a sincronização explícita desativada (evita o "Error 71").
+    let nvidia = std::path::Path::new("/proc/driver/nvidia").exists();
+    if nvidia && std::env::var_os("__NV_DISABLE_EXPLICIT_SYNC").is_none() {
+        std::env::set_var("__NV_DISABLE_EXPLICIT_SYNC", "1");
+    }
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
-        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", if nvidia { "0" } else { "1" });
     }
 
     let app = tauri::Builder::default()

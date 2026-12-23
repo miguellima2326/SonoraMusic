@@ -70,6 +70,8 @@ export function applyAccent(hex: string) {
   const [r, g, b] = hexToRgb(hex);
   const root = document.documentElement.style;
   root.setProperty("--accent", hex);
+  // texto sobre o destaque: escuro em cores claras, branco nas escuras
+  root.setProperty("--on-accent", 0.299 * r + 0.587 * g + 0.114 * b > 140 ? "#141414" : "#ffffff");
   root.setProperty("--accent-soft", `rgba(${r}, ${g}, ${b}, 0.16)`);
   root.setProperty("--accent-border", `rgba(${r}, ${g}, ${b}, 0.36)`);
   root.setProperty("--accent-glow", `rgba(${r}, ${g}, ${b}, 0.55)`);

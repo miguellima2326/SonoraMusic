@@ -21,7 +21,7 @@ export function PlayerSpectrum() {
     if (!canvas || !ctx) return;
     let raf = 0;
     let frame = 0;
-    let accent = "#8b5cf6";
+    let accent = "#e5a23c";
 
     const draw = () => {
       const width = canvas.clientWidth;
@@ -43,7 +43,7 @@ export function PlayerSpectrum() {
       if (frame++ % 60 === 0) {
         accent =
           getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() ||
-          "#8b5cf6";
+          "#e5a23c";
       }
       const source = getBands();
       const gradient = ctx.createLinearGradient(0, height, 0, 0);
