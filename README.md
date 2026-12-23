@@ -134,7 +134,8 @@ sonora radio          # rádio da música que está tocando (ou: sonora radio sp
   progresso, **visualizador de espectro** em tempo real, **timer de sono** (15/30/60 min) e
   **modo imersivo / tela cheia** com controles de transporte.
   O espectro captura o áudio que está tocando neste computador pelo monitor do PipeWire
-  (`pw-cat`) ou PulseAudio (`parec`) e calcula as bandas com FFT no Rust — não funciona
+  (`pw-cat`) ou PulseAudio (`parec`), ou por WASAPI loopback no Windows,
+  e calcula as bandas com FFT no Rust — não funciona
   quando o som sai só em outro aparelho (celular, por exemplo).
 - **Artistas**: a busca também traz artistas, com página de mais ouvidas e álbuns/singles.
 - **Curtir** (coração) salva nas curtidas da sua conta do Spotify.
@@ -167,5 +168,4 @@ src-tauri/
 - Mini player / janela compacta
 - Estatísticas de audição por período
 - Histórico de dispositivos e menu de contexto (ir para artista/álbum)
-- Captura de áudio no Windows (WASAPI loopback) para o espectro
 - Playlists próprias persistidas localmente
