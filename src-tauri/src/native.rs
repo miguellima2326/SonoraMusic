@@ -176,6 +176,21 @@ pub fn native_play(
         .map_err(|e| format!("O player interno não conseguiu tocar: {e}"))
 }
 
+/// Volume direto no player interno (0 a 1), sem passar pela Web API.
+#[tauri::command]
+pub fn native_set_volume(state: State<'_, NativeState>, volume: f64) -> Result<(), String> {
+    let guard = state
+        .current
+        .lock()
+        .map_err(|_| "Estado do player interno indisponível.".to_string())?;
+    let (_, spirc) = guard
+        .as_ref()
+        .ok_or_else(|| "O player interno não está ligado.".to_string())?;
+    spirc
+        .set_volume((volume.clamp(0.0, 1.0) * f64::from(u16::MAX)).round() as u16)
+        .map_err(|e| format!("Não consegui mudar o volume: {e}"))
+}
+
 /// Equalizador: liga/desliga, pré-amp e as 10 bandas (em dB, de -12 a +12).
 #[tauri::command]
 pub fn set_equalizer(on: bool, preamp: f64, bands: Vec<f64>) {
