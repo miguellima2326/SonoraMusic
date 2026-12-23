@@ -2654,3 +2654,83 @@ input[type="range"]:disabled {
     background: var(--panel);
   }
 }
+
+/* ---------- capas sem caixa ---------- */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+  min-width: 0;
+  padding: 8px;
+  background: transparent;
+  border-color: transparent;
+}
+
+.card:hover {
+  background: var(--hover);
+  border-color: transparent;
+  transform: none;
+}
+
+.card .cover {
+  width: 100%;
+  border-radius: 8px;
+  box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.7);
+}
+
+.card.artist-card .cover {
+  border-radius: 50%;
+}
+
+.carousel .card {
+  flex-basis: 176px;
+}
+
+.carousel {
+  gap: 8px;
+  margin: 0 -8px;
+}
+
+/* ---------- biblioteca na barra lateral ---------- */
+
+.lib .chips {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.lib .chips .chip {
+  padding: 5px 10px;
+  font-size: 12px;
+  border-color: transparent;
+}
+
+.lib .chips .chip.add {
+  margin-left: auto;
+  width: 28px;
+  padding: 0;
+  font-size: 17px;
+}
+
+.lib-tools {
+  align-items: center;
+}
+
+.lib-tools .chip {
+  padding: 5px 4px;
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+.lib-search {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--field-bg);
+}
+
+.lib-new {
+  padding: 0 6px;
+}

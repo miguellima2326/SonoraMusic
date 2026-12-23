@@ -84,10 +84,19 @@ const DEFAULTS: PersistedSettings = {
 
 // troca uma única vez o roxo que era o padrão antigo; quem escolher roxo depois continua com ele
 function migrateAccent(saved: unknown): string {
-  const done = window.localStorage.getItem("sonora:paleta-2");
-  window.localStorage.setItem("sonora:paleta-2", "1");
-  if (typeof saved !== "string" || (!done && saved === "#8b5cf6")) return DEFAULTS.accent;
-  return saved;
+  const done = window.localStorage.getItem("sonora:paleta-3");
+  window.localStorage.setItem("sonora:paleta-3", "1");
+  if (typeof saved !== "string") return DEFAULTS.accent;
+  if (done || saved !== "#8b5cf6") return saved;
+  // grava já a troca, senão o roxo volta na próxima abertura
+  const raw = window.localStorage.getItem(STORAGE_KEY);
+  if (raw) {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ ...JSON.parse(raw), accent: DEFAULTS.accent }),
+    );
+  }
+  return DEFAULTS.accent;
 }
 
 function load(): PersistedSettings {
