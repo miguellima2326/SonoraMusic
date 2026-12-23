@@ -3,6 +3,7 @@
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
+#[cfg(not(target_os = "windows"))]
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -12,6 +13,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 mod api;
 mod desktop;
 mod eq;
+#[cfg(target_os = "windows")]
+mod loopback;
 mod native;
 
 fn url_decode(input: &str) -> String {
@@ -167,12 +170,17 @@ async fn spotify_callback(
 
 /* ---------- espectro de áudio (captura o monitor do sistema) ---------- */
 
+/// O que mantém a captura viva: o processo (Linux) ou a flag de parada (Windows).
+#[cfg(not(target_os = "windows"))]
+type Capture = Child;
+#[cfg(target_os = "windows")]
+type Capture = std::sync::Arc<std::sync::atomic::AtomicBool>;
+
 struct SpectrumState {
-    child: Mutex<Option<Child>>,
+    child: Mutex<Option<Capture>>,
 }
 
 const FFT_N: usize = 4096;
-const SAMPLE_RATE: f32 = 44100.0;
 const BANDS: usize = 32;
 
 /// FFT radix-2 iterativa (Cooley-Tukey), sem dependências externas.
@@ -230,6 +238,7 @@ fn compute_bands(
     prev: &mut [f32],
     re: &mut [f32],
     im: &mut [f32],
+    sample_rate: f32,
 ) -> Vec<f32> {
     let n = FFT_N;
     for i in 0..n {
@@ -248,7 +257,7 @@ fn compute_bands(
         let f0 = min_f * ratio.powf(b as f32 / BANDS as f32);
         let f1 = min_f * ratio.powf((b + 1) as f32 / BANDS as f32);
 
-        let df = SAMPLE_RATE / n as f32;
+        let df = sample_rate / n as f32;
         let bin_mag = |k: usize| -> f32 { (re[k] * re[k] + im[k] * im[k]).sqrt() };
         let interp = |freq: f32| -> f32 {
             let x = (freq / df).clamp(1.0, (n / 2 - 1) as f32);
@@ -294,32 +303,41 @@ fn compute_bands(
     out
 }
 
-fn read_pcm_spectrum(mut reader: ChildStdout, app: AppHandle) {
-    let mut buf = [0u8; 2048];
+/// Devolve a função que recebe blocos de 1024 amostras mono e emite as bandas.
+/// Retorna `false` quando o app não recebe mais eventos.
+fn analyzer(app: AppHandle, sample_rate: f32) -> impl FnMut(&[f32]) -> bool {
     let mut window = vec![0.0f32; FFT_N];
     let mut prev = vec![0.0f32; BANDS];
     let mut re = vec![0.0f32; FFT_N];
     let mut im = vec![0.0f32; FFT_N];
 
-    loop {
-        if reader.read_exact(&mut buf).is_err() {
-            break;
-        }
+    move |chunk: &[f32]| {
+        // desliza a janela: descarta as mais antigas e anexa as novas
+        window.copy_within(chunk.len().., 0);
+        window[FFT_N - chunk.len()..].copy_from_slice(chunk);
 
-        // desliza a janela: descarta as 1024 mais antigas e anexa as novas
-        window.copy_within(1024..FFT_N, 0);
-        for i in 0..1024 {
-            let sample = i16::from_le_bytes([buf[i * 2], buf[i * 2 + 1]]) as f32 / 32768.0;
-            window[FFT_N - 1024 + i] = sample;
-        }
+        let bands = compute_bands(&window, &mut prev, &mut re, &mut im, sample_rate);
+        app.emit("spectrum", bands).is_ok()
+    }
+}
 
-        let bands = compute_bands(&window, &mut prev, &mut re, &mut im);
-        if app.emit("spectrum", bands).is_err() {
+#[cfg(not(target_os = "windows"))]
+fn read_pcm_spectrum(mut reader: ChildStdout, app: AppHandle) {
+    let mut buf = [0u8; 2048];
+    let mut chunk = [0.0f32; 1024];
+    let mut analyze = analyzer(app, 44100.0);
+
+    while reader.read_exact(&mut buf).is_ok() {
+        for (sample, bytes) in chunk.iter_mut().zip(buf.chunks_exact(2)) {
+            *sample = i16::from_le_bytes([bytes[0], bytes[1]]) as f32 / 32768.0;
+        }
+        if !analyze(&chunk) {
             break;
         }
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 fn spawn_capture() -> Result<(Child, ChildStdout), String> {
     let attempts: [(&str, Vec<&str>); 2] = [
         (
@@ -368,6 +386,7 @@ fn spawn_capture() -> Result<(Child, ChildStdout), String> {
     )
 }
 
+#[cfg(not(target_os = "windows"))]
 fn stop_capture(state: &State<SpectrumState>) {
     if let Ok(mut guard) = state.child.lock() {
         if let Some(mut child) = guard.take() {
@@ -377,6 +396,7 @@ fn stop_capture(state: &State<SpectrumState>) {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 #[tauri::command]
 fn start_spectrum(app: AppHandle, state: State<SpectrumState>) -> Result<(), String> {
     stop_capture(&state);
@@ -384,6 +404,32 @@ fn start_spectrum(app: AppHandle, state: State<SpectrumState>) -> Result<(), Str
         Ok((child, stdout)) => {
             *state.child.lock().unwrap() = Some(child);
             std::thread::spawn(move || read_pcm_spectrum(stdout, app));
+            Ok(())
+        }
+        Err(message) => {
+            let _ = app.emit("spectrum-status", message.clone());
+            Err(message)
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn stop_capture(state: &State<SpectrumState>) {
+    if let Ok(mut guard) = state.child.lock() {
+        if let Some(stop) = guard.take() {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+fn start_spectrum(app: AppHandle, state: State<SpectrumState>) -> Result<(), String> {
+    stop_capture(&state);
+    let events = app.clone();
+    match loopback::start(move |rate| analyzer(events, rate)) {
+        Ok(stop) => {
+            *state.child.lock().unwrap() = Some(stop);
             Ok(())
         }
         Err(message) => {
@@ -451,14 +497,7 @@ fn main() {
 
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
-            let child = {
-                let state = app_handle.state::<SpectrumState>();
-                state.child.lock().ok().and_then(|mut guard| guard.take())
-            };
-            if let Some(mut child) = child {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
+            stop_capture(&app_handle.state::<SpectrumState>());
 
             let native = app_handle.state::<native::NativeState>();
             native.stop();
