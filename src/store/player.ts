@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+import { NATIVE_DEVICE_NAME } from "../lib/native-player";
 import { create } from "zustand";
 import { audio } from "../lib/audio";
 import * as spotifyPlayer from "../lib/spotify-player";
@@ -104,6 +106,31 @@ function recordRecent(track: Track | undefined) {
   });
 }
 
+/** Quem está tocando é o player interno? (atualizado pelo poll) */
+let nativeActive = false;
+let pendingVolume: number | null = null;
+let sendingVolume = false;
+
+/**
+ * Manda o volume enquanto o controle é arrastado: um pedido por vez e só o valor
+ * mais recente. No player interno vai direto, sem a Web API.
+ */
+async function pushSpotifyVolume(volume: number) {
+  pendingVolume = volume;
+  if (sendingVolume) return;
+  sendingVolume = true;
+  while (pendingVolume !== null) {
+    const next: number = pendingVolume;
+    pendingVolume = null;
+    const viaWeb = () => spotifyPlayer.setSpotifyVolume(next * 100);
+    await (nativeActive
+      ? invoke("native_set_volume", { volume: next }).catch(viaWeb)
+      : viaWeb()
+    ).catch(() => undefined);
+  }
+  sendingVolume = false;
+}
+
 function stopSpotifyPoll() {
   if (spotifyPoll !== null) {
     window.clearInterval(spotifyPoll);
@@ -126,6 +153,8 @@ async function syncSpotify() {
       usePlayer.setState({ playing: false, buffering: false });
       return;
     }
+
+    nativeActive = playback.device?.name.startsWith(NATIVE_DEVICE_NAME) ?? false;
 
     const uri = playback.item?.uri;
     let index = state.index;
@@ -391,7 +420,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
 
     if (isSpotify(get().current())) {
       set({ volume: next, muted: false });
-      void spotifyPlayer.setSpotifyVolume(next * 100).catch(() => undefined);
+      void pushSpotifyVolume(next);
       return;
     }
 
@@ -406,9 +435,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
 
     if (isSpotify(state.current())) {
       set({ muted });
-      void spotifyPlayer
-        .setSpotifyVolume(muted ? 0 : state.volume * 100)
-        .catch(() => undefined);
+      void pushSpotifyVolume(muted ? 0 : state.volume);
       return;
     }
 

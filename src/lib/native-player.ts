@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getPlaybackToken, hasPlaybackAuth, loginPlayback } from "./playback-auth";
+import { usePlayer } from "../store/player";
 import { useSettings } from "../store/settings";
 import { getDevices } from "./spotify-player";
 
@@ -32,14 +33,21 @@ async function waitForDevice(timeoutMs = 8000): Promise<boolean> {
   return false;
 }
 
+/** O player interno liga já com o volume do controle (o padrão dele é 50%). */
+function startPlayer(accessToken: string): Promise<string> {
+  const { volume, muted } = usePlayer.getState();
+  return invoke<string>("start_native_player", {
+    accessToken,
+    device: useSettings.getState().audioDevice,
+    volume: muted ? 0 : volume,
+  });
+}
+
 /** Autoriza (se preciso) e inicia o player interno; espera aparecer no Connect. */
 export async function enableNativePlayback(): Promise<string> {
   if (!hasPlaybackAuth()) await loginPlayback();
   const token = await getPlaybackToken();
-  const name = await invoke<string>("start_native_player", {
-    accessToken: token,
-    device: useSettings.getState().audioDevice,
-  });
+  const name = await startPlayer(token);
   running = true;
   const ready = await waitForDevice();
   if (!ready) {
@@ -55,10 +63,7 @@ export async function enableNativePlayback(): Promise<string> {
 export async function ensureNativeStarted(): Promise<void> {
   if (running) return;
   const token = await getPlaybackToken();
-  await invoke<string>("start_native_player", {
-    accessToken: token,
-    device: useSettings.getState().audioDevice,
-  });
+  await startPlayer(token);
   running = true;
 }
 

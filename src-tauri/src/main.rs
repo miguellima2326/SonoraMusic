@@ -482,6 +482,7 @@ fn main() {
             native::start_native_player,
             native::stop_native_player,
             native::native_play,
+            native::native_set_volume,
             native::list_audio_outputs,
             native::set_equalizer,
             native::native_radio,

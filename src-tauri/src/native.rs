@@ -15,7 +15,7 @@ use librespot::core::{
 use librespot::playback::{
     audio_backend,
     config::{AudioFormat, Bitrate, PlayerConfig},
-    mixer::{self, MixerConfig},
+    mixer::{self, Mixer, MixerConfig},
     player::Player,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -30,6 +30,10 @@ const DEVICE_ID: &str = "736f6e6f-7261-4d75-7369-630000000001";
 pub struct NativeState {
     /// (geração, handle do Spirc) do player em execução.
     current: std::sync::Mutex<Option<(u64, Spirc)>>,
+    /// Mixer do player em execução, para mudar o volume na hora.
+    mixer: std::sync::Mutex<Option<std::sync::Arc<dyn Mixer>>>,
+    /// Conta as mudanças de volume, para só a última ir ao Spotify.
+    volume_seq: AtomicU64,
     next_gen: AtomicU64,
     lifecycle: tokio::sync::Mutex<()>,
 }
@@ -38,6 +42,8 @@ impl NativeState {
     pub fn new() -> Self {
         Self {
             current: std::sync::Mutex::new(None),
+            mixer: std::sync::Mutex::new(None),
+            volume_seq: AtomicU64::new(0),
             next_gen: AtomicU64::new(1),
             lifecycle: tokio::sync::Mutex::new(()),
         }
@@ -58,12 +64,18 @@ impl NativeState {
     }
 }
 
+/// Volume da interface (0 a 1) na escala do librespot.
+fn to_mixer_volume(volume: f64) -> u16 {
+    (volume.clamp(0.0, 1.0) * f64::from(u16::MAX)).round() as u16
+}
+
 #[tauri::command]
 pub async fn start_native_player(
     app: AppHandle,
     state: State<'_, NativeState>,
     access_token: String,
     device: Option<String>,
+    volume: f64,
 ) -> Result<String, String> {
     let _guard = state.lifecycle.lock().await;
     state.stop_locked();
@@ -77,6 +89,7 @@ pub async fn start_native_player(
     let connect_config = ConnectConfig {
         name: DEVICE_NAME.to_string(),
         device_type: DeviceType::Computer,
+        initial_volume: to_mixer_volume(volume),
         ..Default::default()
     };
 
@@ -87,6 +100,11 @@ pub async fn start_native_player(
     let sink_builder = crate::eq::wrap(sink_builder);
     let mixer = mixer_builder(MixerConfig::default())
         .map_err(|e| format!("Não consegui abrir o mixer de áudio: {e}"))?;
+
+    *state
+        .mixer
+        .lock()
+        .map_err(|_| "Estado do player interno indisponível.".to_string())? = Some(mixer.clone());
 
     let session = Session::new(session_config, None);
     let player = Player::new(
@@ -174,6 +192,41 @@ pub fn native_play(
     spirc
         .load(LoadRequest::from_tracks(uris, options))
         .map_err(|e| format!("O player interno não conseguiu tocar: {e}"))
+}
+
+/// Volume direto no player interno (0 a 1), sem passar pela Web API.
+///
+/// Vai na hora para o mixer. O Spirc só é avisado quando o controle para: ele
+/// espera a resposta do servidor a cada comando, e um arraste enfileiraria dezenas.
+#[tauri::command]
+pub fn native_set_volume(
+    app: AppHandle,
+    state: State<'_, NativeState>,
+    volume: f64,
+) -> Result<(), String> {
+    let value = to_mixer_volume(volume);
+    state
+        .mixer
+        .lock()
+        .map_err(|_| "Estado do player interno indisponível.".to_string())?
+        .as_ref()
+        .ok_or_else(|| "O player interno não está ligado.".to_string())?
+        .set_volume(value);
+
+    let seq = state.volume_seq.fetch_add(1, Ordering::SeqCst) + 1;
+    tauri::async_runtime::spawn_blocking(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let state = app.state::<NativeState>();
+        if state.volume_seq.load(Ordering::SeqCst) != seq {
+            return;
+        }
+        if let Ok(guard) = state.current.lock() {
+            if let Some((_, spirc)) = guard.as_ref() {
+                let _ = spirc.set_volume(value);
+            }
+        };
+    });
+    Ok(())
 }
 
 /// Equalizador: liga/desliga, pré-amp e as 10 bandas (em dB, de -12 a +12).
