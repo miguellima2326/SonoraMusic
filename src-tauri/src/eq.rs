@@ -7,6 +7,7 @@
 use std::f64::consts::PI;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use librespot::playback::{
     audio_backend::{Sink, SinkBuilder, SinkResult},
@@ -38,6 +39,16 @@ impl Default for EqSettings {
             bands_db: [0.0; 10],
         }
     }
+}
+
+/// Quanto de áudio pode ficar na fila de saída. O volume e o equalizador são
+/// aplicados antes dela, então esse é o atraso para se ouvir uma mudança.
+const LEAD_SECS: f64 = 0.2;
+
+/// Quanto esperar antes de aceitar mais áudio. A folga de 0,01% cobre a diferença
+/// entre o relógio do sistema e o da placa de som, para a fila não secar.
+fn wait_for(written: f64, elapsed: f64) -> Duration {
+    Duration::from_secs_f64((written - elapsed * 1.0001 - LEAD_SECS).max(0.0))
 }
 
 static SETTINGS: Mutex<EqSettings> = Mutex::new(EqSettings {
@@ -109,9 +120,29 @@ struct EqSink {
     preamp: f64,
     // um conjunto de filtros por canal
     filters: Vec<Vec<Biquad>>,
+    // início e segundos de áudio entregues desde o último play
+    clock: Option<(Instant, f64)>,
 }
 
 impl EqSink {
+    /// Segura a entrega para o backend não acumular mais que [`LEAD_SECS`].
+    /// No Linux o PulseAudio já cuida disso.
+    fn pace(&mut self, secs: f64) {
+        if cfg!(target_os = "linux") {
+            return;
+        }
+        let now = Instant::now();
+        let (start, written) = match self.clock {
+            // se a fila secou (pausa, busca, rede lenta), recomeça a conta
+            Some((start, written)) if written >= now.duration_since(start).as_secs_f64() => {
+                (start, written + secs)
+            }
+            _ => (now, secs),
+        };
+        self.clock = Some((start, written));
+        std::thread::sleep(wait_for(written, now.duration_since(start).as_secs_f64()));
+    }
+
     fn refresh(&mut self) {
         let version = VERSION.load(Ordering::Acquire);
         if version == self.version {
@@ -136,6 +167,7 @@ impl EqSink {
 
 impl Sink for EqSink {
     fn start(&mut self) -> SinkResult<()> {
+        self.clock = None;
         self.inner.start()
     }
 
@@ -145,6 +177,10 @@ impl Sink for EqSink {
 
     fn write(&mut self, packet: AudioPacket, converter: &mut Converter) -> SinkResult<()> {
         self.refresh();
+        if let Ok(samples) = packet.samples() {
+            let frames = samples.len() / NUM_CHANNELS as usize;
+            self.pace(frames as f64 / SAMPLE_RATE as f64);
+        }
         if !self.on {
             return self.inner.write(packet, converter);
         }
@@ -174,6 +210,7 @@ fn build(device: Option<String>, format: AudioFormat) -> Box<dyn Sink> {
         on: false,
         preamp: 1.0,
         filters: Vec::new(),
+        clock: None,
     })
 }
 
@@ -199,6 +236,67 @@ mod tests {
             }
         }
         20.0 * peak.log10()
+    }
+
+    #[test]
+    fn so_espera_quando_a_fila_passa_do_limite() {
+        assert!(wait_for(0.1, 0.0).is_zero());
+        assert!((wait_for(1.0, 0.5).as_secs_f64() - 0.3).abs() < 0.001);
+    }
+
+    /// Mede quanto demora para se ouvir uma queda de volume. Precisa de placa de
+    /// som e de silêncio no computador: `cargo test atraso -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    #[cfg(target_os = "windows")]
+    fn atraso_do_volume() {
+        use librespot::playback::audio_backend;
+
+        fn measure(mut sink: Box<dyn Sink>) -> f64 {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let stop = crate::loopback::start(move |_| {
+                move |chunk: &[f32]| {
+                    let peak = chunk.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+                    tx.send((Instant::now(), peak)).is_ok()
+                }
+            })
+            .unwrap();
+            let mut converter = Converter::new(None);
+            sink.start().unwrap();
+            let begin = Instant::now();
+            let mut changed = None;
+            let mut frame = 0u64;
+            while begin.elapsed() < Duration::from_secs(5) {
+                let quiet = begin.elapsed() > Duration::from_secs(2);
+                if quiet {
+                    changed.get_or_insert_with(Instant::now);
+                }
+                let amplitude = if quiet { 0.01 } else { 0.1 };
+                let samples = (0..2048)
+                    .flat_map(|_| {
+                        frame += 1;
+                        let t = frame as f64 / SAMPLE_RATE as f64;
+                        [amplitude * (2.0 * PI * 440.0 * t).sin(); 2]
+                    })
+                    .collect();
+                sink.write(AudioPacket::Samples(samples), &mut converter).unwrap();
+            }
+            stop.store(true, Ordering::Relaxed);
+            sink.stop().unwrap();
+
+            let changed = changed.unwrap();
+            let heard: Vec<(Instant, f32)> = rx.try_iter().collect();
+            let loud = heard.iter().map(|(_, p)| *p).fold(0.0f32, f32::max);
+            assert!(loud > 0.005, "nada capturado");
+            let last_loud = heard.iter().rev().find(|(_, p)| *p > loud * 0.5).unwrap().0;
+            last_loud.duration_since(changed).as_secs_f64()
+        }
+
+        let backend = audio_backend::find(None).unwrap();
+        let before = measure(backend(None, AudioFormat::default()));
+        let after = measure(wrap(backend)(None, AudioFormat::default()));
+        println!("atraso antes: {before:.2} s, depois: {after:.2} s");
+        assert!(after < 0.4);
     }
 
     #[test]
