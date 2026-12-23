@@ -71,6 +71,9 @@ export function SpotifyView({
   const [albums, setAlbums] = useState<SpotifyAlbum[]>([]);
   const [shows, setShows] = useState<SpotifyShow[]>([]);
   const [devices, setDevices] = useState<SpotifyDevice[]>([]);
+  // só depois da primeira resposta dá para afirmar que não há dispositivo
+  const [devicesLoaded, setDevicesLoaded] = useState(false);
+  const nativePlayback = useSettings((state) => state.nativePlayback);
   const [nativeBusy, setNativeBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -89,6 +92,7 @@ export function SpotifyView({
     if (listsResult.status === "fulfilled") setLists(listsResult.value);
     if (albumsResult.status === "fulfilled") setAlbums(albumsResult.value);
     if (devicesResult.status === "fulfilled") setDevices(devicesResult.value);
+    setDevicesLoaded(true);
     if (showsResult.status === "fulfilled") setShows(showsResult.value);
 
     const firstFailure = [likedResult, listsResult, albumsResult, devicesResult].find(
@@ -215,14 +219,18 @@ export function SpotifyView({
             ? `Spotify tocando em: ${activeDevice.name}`
             : hasAvailableDevice
               ? "Spotify disponível — dê play em algo para ativar"
-              : "Nenhum dispositivo Spotify aberto"}
+              : nativePlayback
+                ? "Player interno do Sonora ativado"
+                : devicesLoaded
+                  ? "Nenhum dispositivo Spotify aberto"
+                  : "Procurando dispositivos…"}
         </div>
         <button className="ghost" onClick={disconnect}>
           Desconectar
         </button>
       </div>
 
-      {!hasAvailableDevice && (
+      {devicesLoaded && !hasAvailableDevice && !nativePlayback && (
         <div className="notice notice-row">
           <span>
             Nenhum dispositivo Spotify aberto. Toque <strong>dentro do Sonora</strong> (player

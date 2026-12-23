@@ -71,6 +71,7 @@ export interface SpotifyAlbum {
   artwork?: string;
   year?: string;
   artistId?: string;
+  releaseDate?: string;
 }
 
 export interface SpotifyArtist {
@@ -167,6 +168,7 @@ function toAlbum(album: ApiAlbum): SpotifyAlbum {
     artist: album.artists?.map((artist) => artist.name).join(", ") || "Spotify",
     artwork: album.images?.[0]?.url,
     year: album.release_date?.slice(0, 4),
+    releaseDate: album.release_date,
     artistId: album.artists?.[0]?.id,
   };
 }
@@ -352,6 +354,16 @@ export async function topTracks(
     `/me/top/tracks?limit=${limit}&time_range=${range}`,
   );
   return (json?.items ?? []).map((item) => toTrack(item));
+}
+
+export async function topArtists(
+  limit = 12,
+  range: "short_term" | "medium_term" | "long_term" = "short_term",
+): Promise<SpotifyArtist[]> {
+  const json = await spotifyJson<{ items?: ApiArtist[] }>(
+    `/me/top/artists?limit=${limit}&time_range=${range}`,
+  );
+  return (json?.items ?? []).map(toArtist);
 }
 
 export async function likedTracks(limit = 50): Promise<Track[]> {

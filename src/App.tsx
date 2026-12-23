@@ -14,6 +14,7 @@ import {
   ShuffleIcon,
   SpectrumIcon,
 } from "./components/Icons";
+import { HomeShelves } from "./components/HomeShelves";
 import { LyricsFullscreen } from "./components/LyricsFullscreen";
 import { NowPlaying } from "./components/NowPlaying";
 import { PlayerBar } from "./components/PlayerBar";
@@ -973,6 +974,13 @@ export default function App() {
               O Spotify não devolveu faixas do seu top. Ouça algo no Spotify e volte aqui.
             </Empty>
           )}
+
+          <HomeShelves
+            tick={spotifyTick}
+            top={top}
+            onOpenArtist={(item) => void openArtist(item)}
+            onOpenAlbum={(item) => void openAlbum(item)}
+          />
         </>
       );
     }
