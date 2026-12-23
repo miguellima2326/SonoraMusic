@@ -64,12 +64,18 @@ impl NativeState {
     }
 }
 
+/// Volume da interface (0 a 1) na escala do librespot.
+fn to_mixer_volume(volume: f64) -> u16 {
+    (volume.clamp(0.0, 1.0) * f64::from(u16::MAX)).round() as u16
+}
+
 #[tauri::command]
 pub async fn start_native_player(
     app: AppHandle,
     state: State<'_, NativeState>,
     access_token: String,
     device: Option<String>,
+    volume: f64,
 ) -> Result<String, String> {
     let _guard = state.lifecycle.lock().await;
     state.stop_locked();
@@ -83,6 +89,7 @@ pub async fn start_native_player(
     let connect_config = ConnectConfig {
         name: DEVICE_NAME.to_string(),
         device_type: DeviceType::Computer,
+        initial_volume: to_mixer_volume(volume),
         ..Default::default()
     };
 
@@ -197,7 +204,7 @@ pub fn native_set_volume(
     state: State<'_, NativeState>,
     volume: f64,
 ) -> Result<(), String> {
-    let value = (volume.clamp(0.0, 1.0) * f64::from(u16::MAX)).round() as u16;
+    let value = to_mixer_volume(volume);
     state
         .mixer
         .lock()
