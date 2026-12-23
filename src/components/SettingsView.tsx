@@ -55,10 +55,18 @@ function Toggle({
   );
 }
 
-const THEMES: { value: ThemeMode; label: string }[] = [
-  { value: "dark", label: "Escuro" },
-  { value: "light", label: "Claro" },
-  { value: "system", label: "Sistema" },
+const THEMES: { value: ThemeMode; label: string; bg: string; side: string }[] = [
+  { value: "system", label: "Sistema", bg: "#f4f4f3", side: "#181818" },
+  { value: "dark", label: "Escuro", bg: "#0f0f0f", side: "#232323" },
+  { value: "light", label: "Claro", bg: "#f4f4f3", side: "#ffffff" },
+  { value: "black", label: "Preto", bg: "#000000", side: "#141414" },
+  { value: "tokyo", label: "Tokyo Night", bg: "#1a1b26", side: "#2f3449" },
+  { value: "mocha", label: "Mocha", bg: "#1e1e2e", side: "#313244" },
+  { value: "rose", label: "Rosé Pine", bg: "#191724", side: "#312e47" },
+  { value: "gruvbox", label: "Gruvbox", bg: "#1d2021", side: "#3c3836" },
+  { value: "nord", label: "Nord", bg: "#242933", side: "#434c5e" },
+  { value: "dracula", label: "Dracula", bg: "#282a36", side: "#44475a" },
+  { value: "forest", label: "Floresta", bg: "#07100c", side: "#1b3126" },
 ];
 
 const SHORTCUTS: [string, string][] = [
@@ -83,6 +91,10 @@ const SHORTCUTS: [string, string][] = [
 
 export function SettingsView({ onConnectionChange }: SettingsViewProps) {
   const theme = useSettings((state) => state.theme);
+  const transparent = useSettings((state) => state.transparent);
+  const transparency = useSettings((state) => state.transparency);
+  const setTransparent = useSettings((state) => state.setTransparent);
+  const setTransparency = useSettings((state) => state.setTransparency);
   const accent = useSettings((state) => state.accent);
   const accentFromArt = useSettings((state) => state.accentFromArt);
   const compactRows = useSettings((state) => state.compactRows);
@@ -246,23 +258,47 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
       <section className="set-section">
         <h3>Aparência</h3>
 
-        <div className="set-row">
-          <div>
-            <strong>Tema</strong>
-            <span>Claro, escuro ou acompanhando o sistema</span>
-          </div>
-          <div className="segmented">
-            {THEMES.map((item) => (
-              <button
-                key={item.value}
-                className={theme === item.value ? "active" : ""}
-                onClick={() => setTheme(item.value)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+        <strong>Tema</strong>
+        <div className="theme-grid">
+          {THEMES.map((item) => (
+            <button
+              key={item.value}
+              className={`theme-card ${theme === item.value ? "active" : ""}`}
+              aria-pressed={theme === item.value}
+              onClick={() => setTheme(item.value)}
+            >
+              <i style={{ background: `linear-gradient(90deg, ${item.side} 35%, ${item.bg} 35%)` }} />
+              {item.label}
+            </button>
+          ))}
         </div>
+
+        <Toggle
+          checked={transparent}
+          onChange={setTransparent}
+          label="Janela transparente"
+          hint="Mostra a área de trabalho por trás, com qualquer tema"
+        />
+
+        {transparent && (
+          <div className="set-row">
+            <div>
+              <strong>Transparência: {transparency}%</strong>
+              <span>Quanto maior, mais o fundo aparece</span>
+            </div>
+            <input
+              type="range"
+              min={5}
+              max={80}
+              step={5}
+              value={transparency}
+              onChange={(event) => setTransparency(Number(event.target.value))}
+              aria-label="Porcentagem de transparência"
+              style={{ maxWidth: 220 }}
+            />
+          </div>
+        )}
+
 
         <div className="set-row">
           <div>
@@ -412,7 +448,7 @@ export function SettingsView({ onConnectionChange }: SettingsViewProps) {
             {eq.on ? "Ligado" : "Desligado"}
           </label>
         </div>
-        <div className={`eq ${eq.on ? "" : "off"}`}>
+        <div className={`eq-panel ${eq.on ? "" : "off"}`}>
           <div className="eq-presets">
             {Object.entries(EQ_PRESETS).map(([name, bands]) => (
               <button key={name} className="chip" onClick={() => changeEq({ bands, on: true })}>

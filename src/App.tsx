@@ -188,6 +188,8 @@ export default function App() {
 
   const theme = useSettings((state) => state.theme);
   const accent = useSettings((state) => state.accent);
+  const transparent = useSettings((state) => state.transparent);
+  const transparency = useSettings((state) => state.transparency);
   const accentFromArt = useSettings((state) => state.accentFromArt);
   const lyricsOpen = useSettings((state) => state.lyricsOpen);
   const lyricsFull = useSettings((state) => state.lyricsFull);
@@ -237,6 +239,13 @@ export default function App() {
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
   }, [theme]);
+
+  // Transparência dos painéis, vale para qualquer tema
+  useEffect(() => {
+    const root = document.documentElement;
+    root.toggleAttribute("data-glass", transparent);
+    root.style.setProperty("--glass-a", `${100 - transparency}%`);
+  }, [transparent, transparency]);
 
   // Cor de destaque (fixa ou extraída da capa)
   useEffect(() => {

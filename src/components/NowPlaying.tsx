@@ -67,8 +67,8 @@ function Spectrum({ active }: { active: boolean }) {
       ctx.clearRect(0, 0, width, height);
 
       const styles = getComputedStyle(document.documentElement);
-      const accent = styles.getPropertyValue("--accent").trim() || "#8b5cf6";
-      const accent2 = styles.getPropertyValue("--accent-2").trim() || "#22d3ee";
+      const accent = styles.getPropertyValue("--accent").trim() || "#e5a23c";
+      const accent2 = styles.getPropertyValue("--accent").trim() || "#e5a23c";
 
       const targets = getBands();
       const shown = shownRef.current;
