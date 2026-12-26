@@ -99,6 +99,8 @@ const SYNC_NATIVE = 60_000;
 /** Logo depois de um comando, para confirmar o resultado. */
 const SYNC_FAST = 3_000;
 const FAST_WINDOW = 10_000;
+/** Quanto esperar o aviso do player interno depois de um comando. */
+const NATIVE_SETTLE = 8_000;
 /** Passo do relógio local, que faz a barra andar entre as consultas. */
 const TICK = 500;
 
@@ -123,8 +125,11 @@ function recordRecent(track: Track | undefined) {
   });
 }
 
-/** Quem está tocando é o player interno? (atualizado pelo poll) */
+/** Quem está tocando é o player interno? (pelos eventos dele e pelas consultas) */
 let nativeActive = false;
+/** A lista acabou no player interno: "continuar" não faz nada, tem que tocar de novo. */
+let nativeEnded = false;
+let settleTimer: number | null = null;
 let pendingVolume: number | null = null;
 let sendingVolume = false;
 
@@ -272,6 +277,28 @@ function syncSoon() {
   scheduleSync(nativeActive ? SYNC_FAST : 450);
 }
 
+/** Depois de um comando pela Web API confirma o resultado; o player interno avisa sozinho. */
+function confirmCommand(native: boolean) {
+  if (!native) syncSoon();
+}
+
+/** O player interno avisa quando a música começa. Se não avisar, pergunta ao Spotify. */
+function awaitNativeEvent() {
+  if (settleTimer !== null) window.clearTimeout(settleTimer);
+  settleTimer = window.setTimeout(() => {
+    settleTimer = null;
+    if (!polling || !usePlayer.getState().buffering) return;
+    usePlayer.setState({ buffering: false });
+    syncSoon();
+  }, NATIVE_SETTLE);
+}
+
+const SPOTIFY_REPEAT: Record<RepeatMode, spotifyPlayer.SpotifyRepeat> = {
+  off: "off",
+  all: "context",
+  one: "track",
+};
+
 export interface NativePlayerEvent {
   kind: "loading" | "playing" | "paused" | "position" | "stopped";
   uri: string;
@@ -283,26 +310,31 @@ export function applyNativeEvent(event: NativePlayerEvent) {
   const state = usePlayer.getState();
   if (!polling || !isSpotify(state.current())) return;
 
-  if (event.kind === "paused" || event.kind === "stopped") {
-    if (!nativeActive) return;
-    usePlayer.setState({
-      playing: false,
-      buffering: false,
-      ...(event.kind === "paused" ? { position: event.position_ms / 1000 } : {}),
-    });
-    // pode ter sido uma troca de dispositivo: confere com o Spotify
-    syncSoon();
-    return;
-  }
-
-  nativeActive = true;
-  changeSeq += 1;
-
   const index =
     state.queue[state.index]?.uri === event.uri
       ? state.index
       : state.queue.findIndex((track) => track.uri === event.uri);
   const known = index >= 0;
+
+  if (event.kind === "paused" || event.kind === "stopped") {
+    if (!nativeActive) return;
+    nativeEnded = event.kind === "stopped";
+    changeSeq += 1;
+    usePlayer.setState({
+      playing: false,
+      buffering: false,
+      ...(event.kind === "paused" ? { position: event.position_ms / 1000 } : {}),
+      ...(event.kind === "paused" && known ? { index } : {}),
+    });
+    // Se não foi pausado por aqui, pode ter sido uma troca de dispositivo: confere.
+    if (state.playing) syncSoon();
+    return;
+  }
+
+  nativeActive = true;
+  nativeEnded = false;
+  changeSeq += 1;
+
   const track = known ? state.queue[index] : undefined;
 
   usePlayer.setState({
@@ -327,6 +359,7 @@ export function applyNativeEvent(event: NativePlayerEvent) {
 export function nativePlayerGone() {
   if (!nativeActive) return;
   nativeActive = false;
+  nativeEnded = false;
   syncSoon();
 }
 
@@ -388,8 +421,19 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       startSpotifyPoll();
 
       void spotifyPlayer
-        .playUris(uris, Math.min(startIndex, uris.length - 1))
-        .then(() => {
+        .playUris(uris, Math.min(startIndex, uris.length - 1), {
+          shuffle: get().shuffle,
+          repeat: SPOTIFY_REPEAT[get().repeat],
+        })
+        .then((native) => {
+          if (native) {
+            nativeActive = true;
+            nativeEnded = false;
+            scheduleSync(SYNC_NATIVE);
+            awaitNativeEvent();
+            return;
+          }
+          nativeActive = false; // a consulta logo abaixo diz quem está tocando
           set({ buffering: false });
           syncSoon();
         })
@@ -403,7 +447,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     // tocando algo local/Audius/rádio: para o Spotify se estava mandando nele
     const wasSpotify = isSpotify(get().current());
     stopSpotifyPoll();
-    if (wasSpotify) void spotifyPlayer.pausePlayback().catch(() => undefined);
+    if (wasSpotify) void spotifyPlayer.pausePlayback(nativeActive).catch(() => undefined);
 
     set({
       queue: tracks,
@@ -431,9 +475,15 @@ export const usePlayer = create<PlayerState>((set, get) => ({
 
     if (isSpotify(track)) {
       const next = !state.playing;
+      if (next && nativeActive && nativeEnded) {
+        get().playQueue(state.queue, state.index);
+        return;
+      }
       set({ playing: next });
-      const call = next ? spotifyPlayer.resumePlayback() : spotifyPlayer.pausePlayback();
-      void call.then(syncSoon).catch((error: unknown) => {
+      const call = next
+        ? spotifyPlayer.resumePlayback(nativeActive)
+        : spotifyPlayer.pausePlayback(nativeActive);
+      void call.then(confirmCommand).catch((error: unknown) => {
         set({ playing: !next, error: messageOf(error) });
       });
       return;
@@ -463,8 +513,8 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       }
       set({ buffering: true });
       void spotifyPlayer
-        .nextTrack()
-        .then(syncSoon)
+        .nextTrack(nativeActive)
+        .then((native) => (native ? awaitNativeEvent() : syncSoon()))
         .catch((error: unknown) => set({ buffering: false, error: messageOf(error) }));
       return;
     }
@@ -510,8 +560,8 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       }
       set({ buffering: true });
       void spotifyPlayer
-        .prevTrack()
-        .then(syncSoon)
+        .prevTrack(nativeActive)
+        .then((native) => (native ? awaitNativeEvent() : syncSoon()))
         .catch((error: unknown) => set({ buffering: false, error: messageOf(error) }));
       return;
     }
@@ -531,8 +581,8 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     if (isSpotify(state.current())) {
       set({ position: seconds });
       void spotifyPlayer
-        .seekTo(seconds * 1000)
-        .then(syncSoon)
+        .seekTo(seconds * 1000, nativeActive)
+        .then(confirmCommand)
         .catch((error: unknown) => set({ error: messageOf(error) }));
       return;
     }
@@ -582,7 +632,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     set({ shuffle });
 
     if (isSpotify(state.current())) {
-      void spotifyPlayer.setSpotifyShuffle(shuffle).catch((error: unknown) => {
+      void spotifyPlayer.setSpotifyShuffle(shuffle, nativeActive).catch((error: unknown) => {
         set({ shuffle: !shuffle, error: messageOf(error) });
       });
     }
@@ -595,8 +645,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     set({ repeat });
 
     if (isSpotify(get().current())) {
-      const apiState = repeat === "one" ? "track" : repeat === "all" ? "context" : "off";
-      void spotifyPlayer.setSpotifyRepeat(apiState).catch(() => undefined);
+      void spotifyPlayer.setSpotifyRepeat(SPOTIFY_REPEAT[repeat], nativeActive).catch(() => undefined);
     }
   },
 

@@ -6,7 +6,9 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use librespot::connect::{ConnectConfig, LoadRequest, LoadRequestOptions, PlayingTrack, Spirc};
+use librespot::connect::{
+    ConnectConfig, LoadContextOptions, LoadRequest, LoadRequestOptions, Options, PlayingTrack, Spirc,
+};
 use librespot::core::{
     authentication::Credentials,
     config::{DeviceType, SessionConfig},
@@ -27,9 +29,16 @@ pub const DEVICE_NAME: &str = "Sonora";
 /// UUID fixo para o dispositivo Connect não mudar de id a cada reinício.
 const DEVICE_ID: &str = "736f6e6f-7261-4d75-7369-630000000001";
 
+/// O player em execução.
+struct Running {
+    generation: u64,
+    spirc: Spirc,
+    /// A mesma sessão do player, para ler o catálogo (ver catalog.rs).
+    session: Session,
+}
+
 pub struct NativeState {
-    /// (geração, handle do Spirc) do player em execução.
-    current: std::sync::Mutex<Option<(u64, Spirc)>>,
+    current: std::sync::Mutex<Option<Running>>,
     /// Mixer do player em execução, para mudar o volume na hora.
     mixer: std::sync::Mutex<Option<std::sync::Arc<dyn Mixer>>>,
     /// Conta as mudanças de volume, para só a última ir ao Spotify.
@@ -53,10 +62,29 @@ impl NativeState {
         // invalida a geração atual para que o fim da task antiga não seja
         // confundido com uma queda inesperada do player
         self.next_gen.fetch_add(1, Ordering::SeqCst);
-        let spirc = self.current.lock().ok().and_then(|mut guard| guard.take());
-        if let Some((_, spirc)) = spirc {
-            let _ = spirc.shutdown();
+        let running = self.current.lock().ok().and_then(|mut guard| guard.take());
+        if let Some(running) = running {
+            let _ = running.spirc.shutdown();
         }
+    }
+
+    /// A sessão do player em execução, se ainda estiver valendo.
+    pub fn session(&self) -> Option<Session> {
+        let guard = self.current.lock().ok()?;
+        let running = guard.as_ref()?;
+        (!running.session.is_invalid()).then(|| running.session.clone())
+    }
+
+    /// Usa o Spirc do player em execução.
+    fn with_spirc<T>(&self, run: impl FnOnce(&Spirc) -> Result<T, String>) -> Result<T, String> {
+        let guard = self
+            .current
+            .lock()
+            .map_err(|_| "Estado do player interno indisponível.".to_string())?;
+        let running = guard
+            .as_ref()
+            .ok_or_else(|| "O player interno não está ligado.".to_string())?;
+        run(&running.spirc)
     }
 
     pub fn stop(&self) {
@@ -156,7 +184,7 @@ pub async fn start_native_player(
 
     let credentials = Credentials::with_access_token(access_token);
     let (spirc, spirc_task) =
-        Spirc::new(connect_config, session, credentials, player, mixer)
+        Spirc::new(connect_config, session.clone(), credentials, player, mixer)
             .await
             .map_err(|e| format!("Não consegui conectar o player interno ao Spotify: {e}"))?;
 
@@ -165,7 +193,11 @@ pub async fn start_native_player(
         .current
         .lock()
         .map_err(|_| "Estado do player interno indisponível.".to_string())? =
-        Some((generation, spirc));
+        Some(Running {
+            generation,
+            spirc,
+            session,
+        });
 
     // termina sozinho quando o player é descartado (o canal fecha)
     let events_app = app.clone();
@@ -175,7 +207,7 @@ pub async fn start_native_player(
                 .state::<NativeState>()
                 .current
                 .lock()
-                .map(|guard| guard.as_ref().map(|(gen, _)| *gen) == Some(generation))
+                .map(|guard| guard.as_ref().map(|running| running.generation) == Some(generation))
                 .unwrap_or(false);
             if !is_current {
                 break;
@@ -192,7 +224,7 @@ pub async fn start_native_player(
         let state = app_handle.state::<NativeState>();
         let is_current = match state.current.lock() {
             Ok(mut guard) => {
-                if guard.as_ref().map(|(gen, _)| *gen) == Some(generation) {
+                if guard.as_ref().map(|running| running.generation) == Some(generation) {
                     guard.take();
                     true
                 } else {
@@ -225,30 +257,63 @@ pub fn native_play(
     state: State<'_, NativeState>,
     uris: Vec<String>,
     index: u32,
+    shuffle: bool,
+    repeat: u32,
 ) -> Result<(), String> {
     if uris.is_empty() {
         return Err("Nada para tocar.".to_string());
     }
-    let guard = state
-        .current
-        .lock()
-        .map_err(|_| "Estado do player interno indisponível.".to_string())?;
-    let (_, spirc) = guard
-        .as_ref()
-        .ok_or_else(|| "O player interno não está ligado.".to_string())?;
-
-    spirc
-        .activate()
-        .map_err(|e| format!("Não consegui ativar o player interno: {e}"))?;
     let options = LoadRequestOptions {
         start_playing: true,
         seek_to: 0,
-        context_options: None,
+        // sem isto, cada lista nova desliga o aleatório e o repetir
+        context_options: Some(LoadContextOptions::Options(Options {
+            shuffle,
+            repeat: repeat == REPEAT_LIST,
+            repeat_track: repeat == REPEAT_TRACK,
+        })),
         playing_track: Some(PlayingTrack::Index(index)),
     };
-    spirc
-        .load(LoadRequest::from_tracks(uris, options))
-        .map_err(|e| format!("O player interno não conseguiu tocar: {e}"))
+    state.with_spirc(|spirc| {
+        spirc
+            .activate()
+            .map_err(|e| format!("Não consegui ativar o player interno: {e}"))?;
+        spirc
+            .load(LoadRequest::from_tracks(uris, options))
+            .map_err(|e| format!("O player interno não conseguiu tocar: {e}"))
+    })
+}
+
+/// Valores de "repetir" que a tela manda (0 é desligado).
+const REPEAT_LIST: u32 = 1;
+const REPEAT_TRACK: u32 = 2;
+
+/// Controles direto no player interno, sem gastar pedidos da Web API.
+///
+/// O Spirc ignora o comando, sem avisar, se o Sonora não for o dispositivo ativo:
+/// a tela só chama isto quando é o player interno que está tocando.
+#[tauri::command]
+pub fn native_control(
+    state: State<'_, NativeState>,
+    action: String,
+    value: Option<u32>,
+) -> Result<(), String> {
+    let value = value.unwrap_or_default();
+    state.with_spirc(|spirc| {
+        let sent = match action.as_str() {
+            "play" => spirc.play(),
+            "pause" => spirc.pause(),
+            "next" => spirc.next(),
+            "prev" => spirc.prev(),
+            "seek" => spirc.set_position_ms(value),
+            "shuffle" => spirc.shuffle(value == 1),
+            "repeat" => spirc
+                .repeat(value == REPEAT_LIST)
+                .and_then(|_| spirc.repeat_track(value == REPEAT_TRACK)),
+            _ => return Err(format!("Comando desconhecido: {action}")),
+        };
+        sent.map_err(|e| format!("O player interno recusou o comando: {e}"))
+    })
 }
 
 /// Volume direto no player interno (0 a 1), sem passar pela Web API.
@@ -278,8 +343,8 @@ pub fn native_set_volume(
             return;
         }
         if let Ok(guard) = state.current.lock() {
-            if let Some((_, spirc)) = guard.as_ref() {
-                let _ = spirc.set_volume(value);
+            if let Some(running) = guard.as_ref() {
+                let _ = running.spirc.set_volume(value);
             }
         };
     });
@@ -304,28 +369,23 @@ pub fn native_radio(state: State<'_, NativeState>, seed: String) -> Result<(), S
     if !matches!(kind, "track" | "artist" | "album" | "playlist") {
         return Err("Só dá para iniciar rádio de música, artista, álbum ou playlist.".to_string());
     }
-    let guard = state
-        .current
-        .lock()
-        .map_err(|_| "Estado do player interno indisponível.".to_string())?;
-    let (_, spirc) = guard
-        .as_ref()
-        .ok_or_else(|| "O player interno não está ligado.".to_string())?;
-    spirc
-        .activate()
-        .map_err(|e| format!("Não consegui ativar o player interno: {e}"))?;
     let options = LoadRequestOptions {
         start_playing: true,
         seek_to: 0,
         context_options: None,
         playing_track: None,
     };
-    spirc
-        .load(LoadRequest::from_context_uri(
-            format!("spotify:station:{kind}:{id}"),
-            options,
-        ))
-        .map_err(|e| format!("O player interno não conseguiu abrir a rádio: {e}"))
+    state.with_spirc(|spirc| {
+        spirc
+            .activate()
+            .map_err(|e| format!("Não consegui ativar o player interno: {e}"))?;
+        spirc
+            .load(LoadRequest::from_context_uri(
+                format!("spotify:station:{kind}:{id}"),
+                options,
+            ))
+            .map_err(|e| format!("O player interno não conseguiu abrir a rádio: {e}"))
+    })
 }
 
 #[derive(serde::Serialize)]

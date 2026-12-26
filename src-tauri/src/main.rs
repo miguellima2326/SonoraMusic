@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 mod api;
+mod catalog;
 mod desktop;
 mod eq;
 #[cfg(target_os = "windows")]
@@ -483,6 +484,8 @@ fn main() {
             native::start_native_player,
             native::stop_native_player,
             native::native_play,
+            native::native_control,
+            catalog::native_read,
             native::native_set_volume,
             native::list_audio_outputs,
             native::set_equalizer,

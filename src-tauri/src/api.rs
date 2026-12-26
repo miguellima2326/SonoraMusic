@@ -3,13 +3,15 @@
 //!
 //! Todas passam por aqui, então é aqui que o limite do Spotify é respeitado: no
 //! máximo `MAX_IN_FLIGHT` pedidos por vez e, depois de um HTTP 429, nenhum pedido
-//! sai até o prazo do `Retry-After` acabar.
+//! sai até o prazo do `Retry-After` acabar. O prazo fica em disco: fechar e abrir
+//! o app não pode voltar a pedir no meio do bloqueio.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 const MAX_IN_FLIGHT: usize = 6;
 /// Bloqueio curto: o pedido espera aqui. Mais longo que isso, a tela é avisada.
@@ -18,12 +20,28 @@ const MAX_HOLD: Duration = Duration::from_secs(3);
 const DEFAULT_WAIT_SECS: u64 = 5;
 /// Teto só para um cabeçalho absurdo não estourar a conta do relógio.
 const MAX_WAIT_SECS: u64 = 7 * 24 * 60 * 60;
+const BLOCKS_FILE: &str = "limite-spotify.json";
+
+/// Fim do bloqueio de cada Client ID (o limite do Spotify é por app), em
+/// milissegundos do relógio do sistema.
+#[derive(Default)]
+struct Blocks {
+    until: HashMap<String, u64>,
+    file: Option<PathBuf>,
+    loaded: bool,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or_default()
+}
 
 pub struct ApiState {
     client: Result<reqwest::Client, String>,
     limiter: tokio::sync::Semaphore,
-    /// Fim do bloqueio de cada Client ID (o limite do Spotify é por app).
-    blocked_until: Mutex<HashMap<String, Instant>>,
+    blocks: Mutex<Blocks>,
 }
 
 impl ApiState {
@@ -34,26 +52,56 @@ impl ApiState {
                 .build()
                 .map_err(|e| e.to_string()),
             limiter: tokio::sync::Semaphore::new(MAX_IN_FLIGHT),
-            blocked_until: Mutex::new(HashMap::new()),
+            blocks: Mutex::new(Blocks::default()),
         }
     }
 
     /// Quanto falta para o Spotify aceitar pedidos deste Client ID.
-    fn remaining(&self, client_id: &str) -> Duration {
-        self.blocked_until
-            .lock()
-            .ok()
-            .and_then(|map| map.get(client_id).copied())
-            .map(|until| until.saturating_duration_since(Instant::now()))
-            .unwrap_or_default()
+    fn remaining(&self, app: &AppHandle, client_id: &str) -> Duration {
+        let until = self.blocks(app).until.get(client_id).copied();
+        let wait = until.unwrap_or_default().saturating_sub(now_ms());
+        // o teto vale também se o relógio do computador for atrasado
+        Duration::from_millis(wait.min(MAX_WAIT_SECS * 1000))
     }
 
-    fn block(&self, client_id: &str, wait: Duration) {
-        let until = Instant::now() + wait;
-        if let Ok(mut map) = self.blocked_until.lock() {
-            let entry = map.entry(client_id.to_string()).or_insert(until);
-            *entry = (*entry).max(until);
+    fn block(&self, app: &AppHandle, client_id: &str, wait: Duration) {
+        let now = now_ms();
+        let until = now + wait.as_millis() as u64;
+        let mut blocks = self.blocks(app);
+        let entry = blocks.until.entry(client_id.to_string()).or_insert(until);
+        *entry = (*entry).max(until);
+
+        // bloqueio curto acaba antes de o app reabrir: não vale gravar
+        if wait <= MAX_HOLD {
+            return;
         }
+        blocks.until.retain(|_, until| *until > now);
+        if let (Some(file), Ok(text)) = (&blocks.file, serde_json::to_string(&blocks.until)) {
+            if let Some(folder) = file.parent() {
+                let _ = std::fs::create_dir_all(folder);
+            }
+            let _ = std::fs::write(file, text);
+        }
+    }
+
+    /// Os bloqueios, já com os que ficaram gravados da última vez.
+    fn blocks(&self, app: &AppHandle) -> MutexGuard<'_, Blocks> {
+        let mut blocks = self.blocks.lock().unwrap_or_else(PoisonError::into_inner);
+        if !blocks.loaded {
+            blocks.loaded = true;
+            blocks.file = app
+                .path()
+                .app_data_dir()
+                .ok()
+                .map(|folder| folder.join(BLOCKS_FILE));
+            let saved = blocks
+                .file
+                .as_ref()
+                .and_then(|file| std::fs::read_to_string(file).ok())
+                .and_then(|text| serde_json::from_str(&text).ok());
+            blocks.until = saved.unwrap_or_default();
+        }
+        blocks
     }
 }
 
@@ -78,6 +126,7 @@ impl ApiResponse {
 /// Só fala com a Web API do Spotify: o endereço base é fixo.
 #[tauri::command]
 pub async fn spotify_api(
+    app: AppHandle,
     state: State<'_, ApiState>,
     method: String,
     path: String,
@@ -98,7 +147,7 @@ pub async fn spotify_api(
         // Confere depois da vaga: outro pedido pode ter levado um 429 enquanto
         // este esperava na fila.
         loop {
-            let wait = state.remaining(&client_id);
+            let wait = state.remaining(&app, &client_id);
             if wait.is_zero() {
                 break;
             }
@@ -133,7 +182,7 @@ pub async fn spotify_api(
                 .unwrap_or(DEFAULT_WAIT_SECS)
                 .clamp(1, MAX_WAIT_SECS);
             let wait = Duration::from_secs(secs);
-            state.block(&client_id, wait);
+            state.block(&app, &client_id, wait);
             drop(permit);
 
             // O Spotify não executou o pedido: repetir uma vez é seguro.
