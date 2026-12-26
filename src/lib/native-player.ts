@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getPlaybackToken, hasPlaybackAuth, loginPlayback } from "./playback-auth";
-import { usePlayer } from "../store/player";
+import { nativePlayerGone, usePlayer } from "../store/player";
 import { useSettings } from "../store/settings";
+import { spotifyBlockedUntil } from "./spotify-auth";
 import { getDevices } from "./spotify-player";
 
 /** Nome do dispositivo Spotify Connect criado pelo player interno. */
@@ -11,6 +12,7 @@ let running = false;
 
 export function markNativeStopped() {
   running = false;
+  nativePlayerGone();
 }
 
 export function isNativeRunning(): boolean {
@@ -28,7 +30,9 @@ async function waitForDevice(timeoutMs = 8000): Promise<boolean> {
     } catch {
       /* ainda propagando no Connect: tenta de novo */
     }
-    await new Promise((resolve) => window.setTimeout(resolve, 500));
+    // Pedidos bloqueados: não dá para confirmar, mas o player já conectou e toca direto.
+    if (spotifyBlockedUntil() > Date.now()) return true;
+    await new Promise((resolve) => window.setTimeout(resolve, 1500));
   }
   return false;
 }
@@ -73,7 +77,7 @@ export async function disableNativePlayback(): Promise<void> {
   } catch {
     /* player já parado */
   } finally {
-    running = false;
+    markNativeStopped();
   }
 }
 

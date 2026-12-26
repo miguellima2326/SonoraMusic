@@ -55,8 +55,16 @@ export function isConnected(): boolean {
   return loadAuth() !== null;
 }
 
+/** Até quando o Spotify está recusando pedidos (ms; 0 = liberado). */
+let blockedUntil = 0;
+
+export function spotifyBlockedUntil(): number {
+  return blockedUntil;
+}
+
 export function logout() {
   saveAuth(null);
+  blockedUntil = 0;
 }
 
 /* ---------- PKCE ---------- */
@@ -224,6 +232,7 @@ export async function loginWithClientId(clientId: string): Promise<SpotifyAuth> 
     expiresAt: Date.now() + json.expires_in * 1000,
   };
   saveAuth(auth);
+  blockedUntil = 0; // o limite é por Client ID, e este pode ser outro
   return auth;
 }
 
@@ -283,15 +292,35 @@ export async function getAccessToken(): Promise<string> {
 export async function spotifyFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = await getAccessToken();
   // Passa pelo Rust: o fetch do WebKitGTK cortava respostas grandes em 64 KB.
-  const res = await invoke<{ status: number; body: string }>("spotify_api", {
+  // É lá também que o limite de pedidos é respeitado (ver api.rs).
+  const res = await invoke<{
+    status: number;
+    body: string;
+    retry_after: number | null;
+  }>("spotify_api", {
     method: init.method ?? "GET",
     path,
     token,
+    clientId: loadAuth()?.clientId ?? "",
     body: typeof init.body === "string" ? init.body : null,
   });
   // 204 e 205 não aceitam corpo no construtor de Response.
   const empty = res.status === 204 || res.status === 205;
-  return new Response(empty ? null : res.body, { status: res.status });
+  const headers = new Headers();
+  if (res.status === 429) {
+    const seconds = res.retry_after ?? 5;
+    blockedUntil = Math.max(blockedUntil, Date.now() + seconds * 1000);
+    headers.set("Retry-After", String(seconds));
+  }
+  return new Response(empty ? null : res.body, { status: res.status, headers });
+}
+
+function formatWait(seconds: number): string {
+  if (seconds < 60) return `${Math.max(1, Math.ceil(seconds))} s`;
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return rest > 0 ? `${Math.floor(minutes / 60)} h ${rest} min` : `${minutes / 60} h`;
 }
 
 export async function spotifyError(res: Response): Promise<string> {
@@ -311,7 +340,9 @@ export async function spotifyError(res: Response): Promise<string> {
     case 404:
       return "Nenhum dispositivo Spotify ativo. Ative “Tocar dentro do Sonora” nas Configurações ou abra o Spotify (player web/app), dê play em algo e tente de novo.";
     case 429:
-      return "Muitas requisições ao Spotify. Espere alguns segundos.";
+      return `O Spotify pausou os pedidos do seu app por excesso. Tente de novo em ${formatWait(
+        Number(res.headers.get("Retry-After")) || 5,
+      )}.`;
     default:
       return detail || `O Spotify respondeu HTTP ${res.status}.`;
   }

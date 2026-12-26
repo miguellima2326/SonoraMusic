@@ -54,7 +54,7 @@ import {
   type SpotifyPlaylist,
 } from "./lib/spotify-player";
 import { spotifyConnected } from "./providers/spotify";
-import { usePlayer } from "./store/player";
+import { applyNativeEvent, usePlayer, type NativePlayerEvent } from "./store/player";
 import { useSettings, type TopRange } from "./store/settings";
 import type { Album, Track } from "./types";
 
@@ -305,6 +305,24 @@ export default function App() {
     return () => {
       cancelled = true;
       if (retry !== undefined) window.clearTimeout(retry);
+      unlisten?.();
+    };
+  }, []);
+
+  // O player interno avisa o que está tocando, sem gastar pedidos ao Spotify
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    void listen<NativePlayerEvent>("native-player-event", (event) =>
+      applyNativeEvent(event.payload),
+    )
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
       unlisten?.();
     };
   }, []);

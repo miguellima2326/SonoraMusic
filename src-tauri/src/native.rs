@@ -16,7 +16,7 @@ use librespot::playback::{
     audio_backend,
     config::{AudioFormat, Bitrate, PlayerConfig},
     mixer::{self, Mixer, MixerConfig},
-    player::Player,
+    player::{Player, PlayerEvent},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -64,9 +64,47 @@ impl NativeState {
     }
 }
 
+/// O que o player interno está fazendo, para a tela não precisar perguntar ao Spotify.
+#[derive(Clone, serde::Serialize)]
+struct NativePlayerEvent {
+    kind: &'static str,
+    uri: String,
+    position_ms: u32,
+}
+
+fn describe_event(event: PlayerEvent) -> Option<NativePlayerEvent> {
+    let (kind, track, position_ms) = match event {
+        PlayerEvent::Loading { track_id, position_ms, .. } => ("loading", track_id, position_ms),
+        PlayerEvent::Playing { track_id, position_ms, .. } => ("playing", track_id, position_ms),
+        PlayerEvent::Paused { track_id, position_ms, .. } => ("paused", track_id, position_ms),
+        PlayerEvent::Seeked { track_id, position_ms, .. }
+        | PlayerEvent::PositionCorrection { track_id, position_ms, .. } => {
+            ("position", track_id, position_ms)
+        }
+        PlayerEvent::Stopped { track_id, .. } => ("stopped", track_id, 0),
+        _ => return None,
+    };
+    Some(NativePlayerEvent {
+        kind,
+        uri: track.to_uri().ok()?,
+        position_ms,
+    })
+}
+
 /// Volume da interface (0 a 1) na escala do librespot.
 fn to_mixer_volume(volume: f64) -> u16 {
     (volume.clamp(0.0, 1.0) * f64::from(u16::MAX)).round() as u16
+}
+
+/// Próximo evento que interessa à tela (`None` quando o player acabou).
+async fn next_player_event(
+    events: &mut librespot::playback::player::PlayerEventChannel,
+) -> Option<NativePlayerEvent> {
+    loop {
+        if let Some(event) = describe_event(events.recv().await?) {
+            return Some(event);
+        }
+    }
 }
 
 #[tauri::command]
@@ -114,6 +152,8 @@ pub async fn start_native_player(
         move || sink_builder(device, AudioFormat::default()),
     );
 
+    let mut events = player.get_player_event_channel();
+
     let credentials = Credentials::with_access_token(access_token);
     let (spirc, spirc_task) =
         Spirc::new(connect_config, session, credentials, player, mixer)
@@ -126,6 +166,23 @@ pub async fn start_native_player(
         .lock()
         .map_err(|_| "Estado do player interno indisponível.".to_string())? =
         Some((generation, spirc));
+
+    // termina sozinho quando o player é descartado (o canal fecha)
+    let events_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while let Some(event) = next_player_event(&mut events).await {
+            let is_current = events_app
+                .state::<NativeState>()
+                .current
+                .lock()
+                .map(|guard| guard.as_ref().map(|(gen, _)| *gen) == Some(generation))
+                .unwrap_or(false);
+            if !is_current {
+                break;
+            }
+            let _ = events_app.emit("native-player-event", event);
+        }
+    });
 
     let app_handle = app.clone();
     tauri::async_runtime::spawn(async move {
