@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useSettings } from "../store/settings";
 import type { Track } from "../types";
+import { sessionRead } from "./native-session";
 import { spotifyError, spotifyFetch, spotifyJson } from "./spotify-auth";
 
 interface ApiTrack {
@@ -329,7 +330,9 @@ export async function artistAlbums(
 }
 
 export async function getTrack(id: string): Promise<Track> {
-  const json = await spotifyJson<ApiTrack>(`/tracks/${encodeURIComponent(id)}`);
+  const json =
+    (await sessionRead<ApiTrack>("track", id)) ??
+    (await spotifyJson<ApiTrack>(`/tracks/${encodeURIComponent(id)}`));
   if (!json) throw new Error("Faixa não encontrada no Spotify.");
   return toTrack(json);
 }
@@ -337,7 +340,9 @@ export async function getTrack(id: string): Promise<Track> {
 export async function getAlbum(
   id: string,
 ): Promise<{ album: SpotifyAlbum; tracks: Track[] }> {
-  const json = await spotifyJson<ApiAlbum>(`/albums/${encodeURIComponent(id)}`);
+  const json =
+    (await sessionRead<ApiAlbum>("album", id)) ??
+    (await spotifyJson<ApiAlbum>(`/albums/${encodeURIComponent(id)}`));
   if (!json) throw new Error("Álbum não encontrado no Spotify.");
   const album = toAlbum(json);
   const tracks = (json.tracks?.items ?? [])
@@ -387,14 +392,18 @@ export async function savedAlbums(limit = 30): Promise<SpotifyAlbum[]> {
 }
 
 export async function playlists(): Promise<SpotifyPlaylist[]> {
-  const json = await spotifyJson<{ items?: (ApiPlaylist | null)[] }>("/me/playlists?limit=30");
+  type Page = { items?: (ApiPlaylist | null)[] };
+  const json =
+    (await sessionRead<Page>("library")) ?? (await spotifyJson<Page>("/me/playlists?limit=30"));
   return (json?.items ?? [])
     .filter((item): item is ApiPlaylist => Boolean(item))
     .map(toPlaylist);
 }
 
 export async function getPlaylist(id: string): Promise<SpotifyPlaylist> {
-  const json = await spotifyJson<ApiPlaylist>(`/playlists/${encodeURIComponent(id)}`);
+  const json =
+    (await sessionRead<ApiPlaylist>("playlist", id)) ??
+    (await spotifyJson<ApiPlaylist>(`/playlists/${encodeURIComponent(id)}`));
   if (!json) throw new Error("Playlist não encontrada no Spotify.");
   return toPlaylist(json);
 }
@@ -409,6 +418,15 @@ function playlistEntryTrack(entry: ApiPlaylistEntry | null): ApiTrack | null {
 }
 
 export async function playlistTracks(id: string): Promise<Track[]> {
+  const fromSession = await sessionRead<{ items: ApiPlaylistEntry[] }>("playlist_tracks", id);
+  const entries = fromSession?.items ?? (await playlistEntries(id));
+  return entries
+    .map(playlistEntryTrack)
+    .filter((track): track is ApiTrack => Boolean(track))
+    .map((track) => toTrack(track));
+}
+
+async function playlistEntries(id: string): Promise<(ApiPlaylistEntry | null)[]> {
   // Só /items: o antigo /tracks responde 403 e escondia o erro verdadeiro.
   // A página vai até 50 itens; o resto vem por offset (teto de 500 faixas).
   const entries: (ApiPlaylistEntry | null)[] = [];
@@ -429,10 +447,7 @@ export async function playlistTracks(id: string): Promise<Track[]> {
     entries.push(...(json?.items ?? []));
     if (!json?.next) break;
   }
-  return entries
-    .map(playlistEntryTrack)
-    .filter((track): track is ApiTrack => Boolean(track))
-    .map((track) => toTrack(track));
+  return entries;
 }
 
 /* ---------- curtidas ---------- */
@@ -529,21 +544,43 @@ export async function transferPlayback(deviceId: string): Promise<void> {
 
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
-export async function playUris(allUris: string[], allIndex: number): Promise<void> {
+export type SpotifyRepeat = "off" | "context" | "track";
+
+export interface PlayModes {
+  shuffle: boolean;
+  repeat: SpotifyRepeat;
+}
+
+/** Como o player interno recebe o "repetir" (ver native.rs). */
+const REPEAT_CODE: Record<SpotifyRepeat, number> = { off: 0, context: 1, track: 2 };
+
+/** Toca a lista. Diz se foi o player interno, que dispensa confirmar pela Web API. */
+export async function playUris(
+  allUris: string[],
+  allIndex: number,
+  modes: PlayModes,
+): Promise<boolean> {
   // Arquivos locais não tocam por URI: o Spotify recusa a lista toda.
   const uris = allUris.filter(
     (uri) => uri.startsWith("spotify:track:") || uri.startsWith("spotify:episode:"),
   );
-  if (uris.length === 0) return;
+  if (uris.length === 0) return false;
   const wanted = allUris[Math.min(allIndex, allUris.length - 1)];
   const index = Math.max(0, uris.indexOf(wanted));
+  const playNative = () =>
+    invoke("native_play", {
+      uris,
+      index,
+      shuffle: modes.shuffle,
+      repeat: REPEAT_CODE[modes.repeat],
+    });
 
   // Com o player interno escolhido, nem precisa perguntar os dispositivos ao Spotify.
   const { nativePlayback, preferredDeviceId } = useSettings.getState();
   if (nativePlayback && !preferredDeviceId) {
     try {
-      await invoke("native_play", { uris, index });
-      return;
+      await playNative();
+      return true;
     } catch {
       /* player interno desligado: segue pela lista de dispositivos */
     }
@@ -554,8 +591,8 @@ export async function playUris(allUris: string[], allIndex: number): Promise<voi
   // Player interno: comando direto, sem a Web API (ver native_play em native.rs).
   if (device.name.startsWith("Sonora")) {
     try {
-      await invoke("native_play", { uris, index });
-      return;
+      await playNative();
+      return true;
     } catch {
       /* player interno desligado: tenta pela Web API, como nos outros dispositivos */
     }
@@ -583,6 +620,7 @@ export async function playUris(allUris: string[], allIndex: number): Promise<voi
   }
 
   if (!res.ok) throw new Error(await spotifyError(res));
+  return false;
 }
 
 export async function getPlaybackState(): Promise<PlaybackState | null> {
@@ -590,24 +628,48 @@ export async function getPlaybackState(): Promise<PlaybackState | null> {
   return json;
 }
 
-export async function pausePlayback(): Promise<void> {
-  await command("/me/player/pause");
+/*
+ * Com `native`, o comando vai direto para o player interno. Só vale quando é ele que
+ * está tocando: fora disso o librespot ignora o comando sem avisar. Todas dizem se
+ * foi por ele, para quem chamou saber se precisa confirmar pela Web API.
+ */
+async function control(
+  native: boolean,
+  action: string,
+  value: number | null,
+  viaWeb: () => Promise<void>,
+): Promise<boolean> {
+  if (native) {
+    try {
+      await invoke("native_control", { action, value });
+      return true;
+    } catch {
+      /* player interno desligado: segue pela Web API */
+    }
+  }
+  await viaWeb();
+  return false;
 }
 
-export async function resumePlayback(): Promise<void> {
-  await command("/me/player/play");
+export function pausePlayback(native: boolean): Promise<boolean> {
+  return control(native, "pause", null, () => command("/me/player/pause"));
 }
 
-export async function nextTrack(): Promise<void> {
-  await command("/me/player/next", "POST");
+export function resumePlayback(native: boolean): Promise<boolean> {
+  return control(native, "play", null, () => command("/me/player/play"));
 }
 
-export async function prevTrack(): Promise<void> {
-  await command("/me/player/previous", "POST");
+export function nextTrack(native: boolean): Promise<boolean> {
+  return control(native, "next", null, () => command("/me/player/next", "POST"));
 }
 
-export async function seekTo(positionMs: number): Promise<void> {
-  await command(`/me/player/seek?position_ms=${Math.max(0, Math.round(positionMs))}`);
+export function prevTrack(native: boolean): Promise<boolean> {
+  return control(native, "prev", null, () => command("/me/player/previous", "POST"));
+}
+
+export function seekTo(positionMs: number, native: boolean): Promise<boolean> {
+  const ms = Math.max(0, Math.round(positionMs));
+  return control(native, "seek", ms, () => command(`/me/player/seek?position_ms=${ms}`));
 }
 
 export async function setSpotifyVolume(percent: number): Promise<void> {
@@ -615,12 +677,16 @@ export async function setSpotifyVolume(percent: number): Promise<void> {
   await command(`/me/player/volume?volume_percent=${clamped}`);
 }
 
-export async function setSpotifyShuffle(enabled: boolean): Promise<void> {
-  await command(`/me/player/shuffle?state=${enabled ? "true" : "false"}`);
+export function setSpotifyShuffle(enabled: boolean, native: boolean): Promise<boolean> {
+  return control(native, "shuffle", enabled ? 1 : 0, () =>
+    command(`/me/player/shuffle?state=${enabled ? "true" : "false"}`),
+  );
 }
 
-export async function setSpotifyRepeat(state: "off" | "context" | "track"): Promise<void> {
-  await command(`/me/player/repeat?state=${state}`);
+export function setSpotifyRepeat(state: SpotifyRepeat, native: boolean): Promise<boolean> {
+  return control(native, "repeat", REPEAT_CODE[state], () =>
+    command(`/me/player/repeat?state=${state}`),
+  );
 }
 
 // ---------- edição de playlists ----------
@@ -632,7 +698,8 @@ let myIdCache: string | null = null;
 
 export async function myUserId(): Promise<string> {
   if (myIdCache) return myIdCache;
-  const me = await spotifyJson<{ id: string }>("/me");
+  const me =
+    (await sessionRead<{ id: string }>("me")) ?? (await spotifyJson<{ id: string }>("/me"));
   if (!me?.id) throw new Error("Não consegui identificar sua conta do Spotify.");
   myIdCache = me.id;
   return me.id;

@@ -17,7 +17,9 @@ tauri-plugin-single-instance = "2"
 open = "5"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "gzip"] }
 serde = { version = "1", features = ["derive"] }
-tokio = { version = "1", features = ["sync", "time"] }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+# Lê as respostas da sessão do librespot (a mesma versão que ele usa).
+protobuf = "3"
 keepawake = "0.6.1"
 souvlaki = "0.8"
 serde_json = "1"

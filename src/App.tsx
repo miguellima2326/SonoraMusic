@@ -139,6 +139,9 @@ export default function App() {
   const [top, setTop] = useState<Track[]>([]);
   const [topLoading, setTopLoading] = useState(true);
   const [library, setLibrary] = useState<SpotifyPlaylist[]>([]);
+  const libraryRef = useRef(library);
+  libraryRef.current = library;
+  const [nativeTick, setNativeTick] = useState(0);
   const [libraryAlbums, setLibraryAlbums] = useState<SpotifyAlbum[]>([]);
   useEffect(() => {
     artistRef.current = artist;
@@ -283,6 +286,7 @@ export default function App() {
     let retry: number | undefined;
 
     void listen<string>("native-player-status", (event) => {
+      if (event.payload === "started") setNativeTick((tick) => tick + 1);
       if (event.payload !== "stopped") return;
       markNativeStopped();
 
@@ -331,13 +335,36 @@ export default function App() {
   useEffect(() => {
     if (!spotifyConnected()) {
       setLibrary([]);
-      setLibraryAlbums([]);
       return;
     }
     let alive = true;
     fetchPlaylists()
       .then((items) => alive && setLibrary(items))
       .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [spotifyTick]);
+
+  // O player interno ligou e a lista ainda está vazia (Web API bloqueada): lê por ele
+  useEffect(() => {
+    if (nativeTick === 0 || libraryRef.current.length > 0 || !spotifyConnected()) return;
+    let alive = true;
+    fetchPlaylists()
+      .then((items) => alive && setLibrary(items))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [nativeTick]);
+
+  // Álbuns salvos, na barra lateral
+  useEffect(() => {
+    if (!spotifyConnected()) {
+      setLibraryAlbums([]);
+      return;
+    }
+    let alive = true;
     savedAlbums(30)
       .then((items) => alive && setLibraryAlbums(items))
       .catch(() => undefined);

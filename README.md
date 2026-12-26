@@ -121,7 +121,9 @@ sonora radio          # rádio da música que está tocando (ou: sonora radio sp
 - **Seletor de dispositivo** Spotify Connect no player.
 - **Reprodução no próprio app** (librespot): dispositivo `Sonora` no Spotify Connect, áudio
   em 320 kbps pelo PipeWire/PulseAudio, escolhido automaticamente quando ativado. Reconecta
-  sozinho se o player interno cair e pode ser desligado nas Configurações.
+  sozinho se o player interno cair e pode ser desligado nas Configurações. Com ele ligado, os
+  controles e a leitura de playlists, álbuns e faixas usam a sessão do librespot, que não
+  gasta o limite de pedidos do seu app na Web API.
 - **Busca** em músicas, álbuns e playlists, com histórico de buscas recentes.
 - **Biblioteca**: top por período (4 semanas, 6 meses ou desde sempre), **mais ouvidas no
   Sonora** (contagem local de reproduções), tocadas recentemente, curtidas, playlists,
@@ -154,12 +156,15 @@ src/
 │   ├── playback-auth.ts    # OAuth PKCE do streaming (librespot)
 │   ├── spotify-player.ts   # catálogo, biblioteca e controles Connect
 │   ├── native-player.ts    # player interno via comandos Tauri
+│   ├── native-session.ts   # leituras pela sessão do player interno
 │   ├── lyrics.ts           # letras sincronizadas (LRCLIB)
 │   └── accent.ts           # cor de destaque (presets + capa)
 ├── components/         # Sidebar, TrackList, PlayerBar, NowPlaying, painéis...
 └── App.tsx             # navegação e orquestração
 src-tauri/
 ├── src/main.rs         # comandos OAuth, captura de áudio + FFT do espectro
+├── src/api.rs          # Web API com limite de pedidos
+├── src/catalog.rs      # playlists, álbuns e faixas pela sessão do librespot
 └── src/native.rs       # player embutido (librespot + PulseAudio)
 ```
 
