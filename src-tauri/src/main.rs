@@ -474,6 +474,7 @@ fn main() {
             child: Mutex::new(None),
         })
         .manage(native::NativeState::new())
+        .manage(api::ApiState::new())
         .invoke_handler(tauri::generate_handler![
             open_url,
             spotify_callback,

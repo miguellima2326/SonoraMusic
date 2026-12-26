@@ -80,7 +80,7 @@ export function PlayerBar() {
   useEffect(() => {
     if (!deviceMenu) return;
     void refreshDevices();
-    const timer = window.setInterval(() => void refreshDevices(), 8000);
+    const timer = window.setInterval(() => void refreshDevices(), 20_000);
     const onClickOutside = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setDeviceMenu(false);

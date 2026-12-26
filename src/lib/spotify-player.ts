@@ -538,6 +538,17 @@ export async function playUris(allUris: string[], allIndex: number): Promise<voi
   const wanted = allUris[Math.min(allIndex, allUris.length - 1)];
   const index = Math.max(0, uris.indexOf(wanted));
 
+  // Com o player interno escolhido, nem precisa perguntar os dispositivos ao Spotify.
+  const { nativePlayback, preferredDeviceId } = useSettings.getState();
+  if (nativePlayback && !preferredDeviceId) {
+    try {
+      await invoke("native_play", { uris, index });
+      return;
+    } catch {
+      /* player interno desligado: segue pela lista de dispositivos */
+    }
+  }
+
   const device = await pickDevice();
 
   // Player interno: comando direto, sem a Web API (ver native_play em native.rs).

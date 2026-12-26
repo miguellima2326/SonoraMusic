@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { NATIVE_DEVICE_NAME } from "../lib/native-player";
 import { create } from "zustand";
 import { audio } from "../lib/audio";
+import { spotifyBlockedUntil } from "../lib/spotify-auth";
 import * as spotifyPlayer from "../lib/spotify-player";
 import type { Track } from "../types";
 import { useSettings } from "./settings";
@@ -91,7 +92,23 @@ interface PlayerState {
 
 /* ---------- sincronização com o Spotify Connect ---------- */
 
+/** Intervalo normal entre consultas: cada uma gasta o limite de pedidos do app. */
+const SYNC_REGULAR = 15_000;
+/** Com o player interno tocando, os eventos dele avisam tudo: isto é só garantia. */
+const SYNC_NATIVE = 60_000;
+/** Logo depois de um comando, para confirmar o resultado. */
+const SYNC_FAST = 3_000;
+const FAST_WINDOW = 10_000;
+/** Passo do relógio local, que faz a barra andar entre as consultas. */
+const TICK = 500;
+
+let polling = false;
 let spotifyPoll: number | null = null;
+let ticker: number | null = null;
+let lastTick = 0;
+let fastUntil = 0;
+/** Muda a cada comando ou evento: uma consulta que saiu antes disso já está velha. */
+let changeSeq = 0;
 // URIs já perguntadas ao Spotify (evita repetir a chamada a cada render).
 const likedAsked = new Set<string>();
 let lastRecordedUri: string | null = null;
@@ -122,7 +139,11 @@ async function pushSpotifyVolume(volume: number) {
   while (pendingVolume !== null) {
     const next: number = pendingVolume;
     pendingVolume = null;
-    const viaWeb = () => spotifyPlayer.setSpotifyVolume(next * 100);
+    // a pausa evita dezenas de pedidos num arraste só
+    const viaWeb = () =>
+      spotifyPlayer
+        .setSpotifyVolume(next * 100)
+        .finally(() => new Promise((resolve) => window.setTimeout(resolve, 300)));
     await (nativeActive
       ? invoke("native_set_volume", { volume: next }).catch(viaWeb)
       : viaWeb()
@@ -132,10 +153,11 @@ async function pushSpotifyVolume(volume: number) {
 }
 
 function stopSpotifyPoll() {
-  if (spotifyPoll !== null) {
-    window.clearInterval(spotifyPoll);
-    spotifyPoll = null;
-  }
+  polling = false;
+  if (spotifyPoll !== null) window.clearTimeout(spotifyPoll);
+  if (ticker !== null) window.clearInterval(ticker);
+  spotifyPoll = null;
+  ticker = null;
 }
 
 async function syncSpotify() {
@@ -145,8 +167,10 @@ async function syncSpotify() {
     return;
   }
 
+  const seq = changeSeq;
   try {
     const playback = await spotifyPlayer.getPlaybackState();
+    if (seq !== changeSeq || !polling) return;
 
     if (!playback) {
       // 204: nenhum dispositivo ativo
@@ -190,13 +214,120 @@ async function syncSpotify() {
   }
 }
 
-function startSpotifyPoll() {
-  stopSpotifyPoll();
-  spotifyPoll = window.setInterval(() => void syncSpotify(), 1500);
+function nextSyncDelay(): number {
+  const now = Date.now();
+  const regular = nativeActive ? SYNC_NATIVE : now < fastUntil ? SYNC_FAST : SYNC_REGULAR;
+  // bloqueado pelo Spotify: só volta a perguntar quando o prazo acabar
+  return Math.max(regular, spotifyBlockedUntil() - now + 500);
 }
 
+function scheduleSync(delay: number) {
+  if (!polling) return;
+  if (spotifyPoll !== null) window.clearTimeout(spotifyPoll);
+  spotifyPoll = window.setTimeout(() => {
+    spotifyPoll = null;
+    void syncSpotify().finally(() => {
+      // um comando pode ter marcado outra consulta enquanto esta respondia
+      if (spotifyPoll === null) scheduleSync(nextSyncDelay());
+    });
+  }, Math.max(delay, spotifyBlockedUntil() - Date.now() + 500));
+}
+
+/** Faz a barra andar entre as consultas e percebe o fim da música. */
+function advancePosition() {
+  const now = Date.now();
+  const elapsed = (now - lastTick) / 1000;
+  lastTick = now;
+
+  const state = usePlayer.getState();
+  if (!isSpotify(state.current())) {
+    stopSpotifyPoll();
+    return;
+  }
+  if (!state.playing || state.buffering) return;
+
+  const { position, duration } = state;
+  const next = position + elapsed;
+  if (duration <= 0 || next < duration) {
+    usePlayer.setState({ position: next });
+  } else if (position < duration) {
+    usePlayer.setState({ position: duration });
+    if (!nativeActive) syncSoon(); // qual é a próxima?
+  }
+}
+
+function startSpotifyPoll() {
+  stopSpotifyPoll();
+  changeSeq += 1;
+  polling = true;
+  lastTick = Date.now();
+  ticker = window.setInterval(advancePosition, TICK);
+  scheduleSync(SYNC_FAST);
+}
+
+/** Depois de um comando: confirma logo e segue de perto por alguns segundos. */
 function syncSoon() {
-  window.setTimeout(() => void syncSpotify(), 450);
+  changeSeq += 1;
+  fastUntil = Date.now() + FAST_WINDOW;
+  scheduleSync(nativeActive ? SYNC_FAST : 450);
+}
+
+export interface NativePlayerEvent {
+  kind: "loading" | "playing" | "paused" | "position" | "stopped";
+  uri: string;
+  position_ms: number;
+}
+
+/** O player interno avisou o que está fazendo: não precisa perguntar ao Spotify. */
+export function applyNativeEvent(event: NativePlayerEvent) {
+  const state = usePlayer.getState();
+  if (!polling || !isSpotify(state.current())) return;
+
+  if (event.kind === "paused" || event.kind === "stopped") {
+    if (!nativeActive) return;
+    usePlayer.setState({
+      playing: false,
+      buffering: false,
+      ...(event.kind === "paused" ? { position: event.position_ms / 1000 } : {}),
+    });
+    // pode ter sido uma troca de dispositivo: confere com o Spotify
+    syncSoon();
+    return;
+  }
+
+  nativeActive = true;
+  changeSeq += 1;
+
+  const index =
+    state.queue[state.index]?.uri === event.uri
+      ? state.index
+      : state.queue.findIndex((track) => track.uri === event.uri);
+  const known = index >= 0;
+  const track = known ? state.queue[index] : undefined;
+
+  usePlayer.setState({
+    position: event.position_ms / 1000,
+    ...(known ? { index } : {}),
+    ...(track?.duration && index !== state.index ? { duration: track.duration } : {}),
+    ...(event.kind === "loading" ? { buffering: true } : {}),
+    ...(event.kind === "playing" ? { playing: true, buffering: false } : {}),
+  });
+
+  if (event.kind !== "playing") return;
+  if (known) {
+    recordRecent(track);
+    scheduleSync(SYNC_NATIVE);
+  } else {
+    // música fora da lista (rádio, fila do Spotify): os dados vêm da consulta
+    scheduleSync(450);
+  }
+}
+
+/** O player interno parou ou caiu: volta a acompanhar pela Web API. */
+export function nativePlayerGone() {
+  if (!nativeActive) return;
+  nativeActive = false;
+  syncSoon();
 }
 
 /** Coração aceso: o Spotify manda; sem resposta dele, vale a lista local. */
@@ -302,7 +433,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       const next = !state.playing;
       set({ playing: next });
       const call = next ? spotifyPlayer.resumePlayback() : spotifyPlayer.pausePlayback();
-      void call.catch((error: unknown) => {
+      void call.then(syncSoon).catch((error: unknown) => {
         set({ playing: !next, error: messageOf(error) });
       });
       return;
@@ -401,6 +532,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       set({ position: seconds });
       void spotifyPlayer
         .seekTo(seconds * 1000)
+        .then(syncSoon)
         .catch((error: unknown) => set({ error: messageOf(error) }));
       return;
     }
@@ -446,6 +578,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   toggleShuffle() {
     const state = get();
     const shuffle = !state.shuffle;
+    changeSeq += 1;
     set({ shuffle });
 
     if (isSpotify(state.current())) {
@@ -458,6 +591,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   cycleRepeat() {
     const order: RepeatMode[] = ["off", "all", "one"];
     const repeat = order[(order.indexOf(get().repeat) + 1) % order.length];
+    changeSeq += 1;
     set({ repeat });
 
     if (isSpotify(get().current())) {
@@ -523,7 +657,10 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     void spotifyPlayer
       .likedState(uris)
       .then((result) => set({ liked: { ...get().liked, ...result } }))
-      .catch(() => undefined);
+      .catch(() => {
+        // falhou (sem rede, bloqueio): deixa perguntar de novo depois
+        for (const uri of uris) likedAsked.delete(uri);
+      });
   },
 
   clearFavorites() {

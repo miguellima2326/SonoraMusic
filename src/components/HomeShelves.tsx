@@ -20,25 +20,31 @@ interface Shelves {
 
 // guardado entre uma visita e outra ao início, para a tela não piscar nem repetir pedidos
 let cache: { key: string; at: number; data: Shelves } | null = null;
-const CACHE_MS = 10 * 60 * 1000;
+const CACHE_MS = 60 * 60 * 1000;
 
-async function loadShelves(range: TopRange): Promise<Shelves> {
+async function loadShelves(range: TopRange): Promise<{ data: Shelves; complete: boolean }> {
   const artists = await topArtists(12, range);
-  const found = await Promise.allSettled(
-    artists.slice(0, 6).flatMap((artist) => [
+  const byId = new Map<string, SpotifyAlbum>();
+  let complete = true;
+  // um artista por vez: tudo junto ajudava a estourar o limite do Spotify
+  for (const artist of artists.slice(0, 6)) {
+    const found = await Promise.allSettled([
       artistAlbums(artist.id, "album"),
       artistAlbums(artist.id, "single"),
-    ]),
-  );
-  const byId = new Map<string, SpotifyAlbum>();
-  for (const result of found) {
-    if (result.status !== "fulfilled") continue;
-    for (const album of result.value.items) byId.set(album.id, album);
+    ]);
+    for (const result of found) {
+      if (result.status !== "fulfilled") {
+        complete = false;
+        continue;
+      }
+      for (const album of result.value.items) byId.set(album.id, album);
+    }
+    if (!complete) break;
   }
   const releases = [...byId.values()]
     .sort((a, b) => (b.releaseDate ?? "").localeCompare(a.releaseDate ?? ""))
     .slice(0, 16);
-  return { artists, releases };
+  return { data: { artists, releases }, complete };
 }
 
 interface HomeShelvesProps {
@@ -61,8 +67,9 @@ export function HomeShelves({ tick, top, onOpenArtist, onOpenAlbum }: HomeShelve
     }
     let alive = true;
     loadShelves(range)
-      .then((next) => {
-        cache = { key, at: Date.now(), data: next };
+      .then(({ data: next, complete }) => {
+        // incompleto não fica guardado: tenta de novo na próxima visita
+        if (complete) cache = { key, at: Date.now(), data: next };
         if (alive) setData(next);
       })
       .catch(() => undefined); // sem essas fileiras o início continua funcionando

@@ -46,7 +46,7 @@ export function QueueBody({ tab }: { tab: "queue" | "recent" }) {
 
   useEffect(() => {
     if (!playing) return;
-    const timer = window.setInterval(() => void load(), 5000);
+    const timer = window.setInterval(() => void load(), 30_000);
     return () => window.clearInterval(timer);
   }, [playing, load]);
 
